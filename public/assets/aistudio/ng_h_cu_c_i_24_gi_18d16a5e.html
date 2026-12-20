@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Đồng Hồ Cuộc Đời 24 Giờ</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    :root {
+      --accent: #D97706;
+      --accent-soft: #FFFBEB;
+      --accent-ring: rgba(217, 119, 6, 0.18);
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #F7F7F5;
+      color: #18181B;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* Subtle ambient background glow that shifts with time of day */
+    .ambient-glow {
+      position: fixed;
+      top: -180px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(900px, 120vw);
+      height: 460px;
+      background: radial-gradient(ellipse at center, var(--accent-ring) 0%, rgba(247, 247, 245, 0) 70%);
+      pointer-events: none;
+      z-index: 0;
+      transition: background 0.8s ease;
+    }
+
+    /* Calm-tech custom range slider */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 9999px;
+      background: #E4E4E7;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      border: 2.5px solid var(--accent);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+      transition: transform 0.15s ease, border-color 0.4s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.1);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      border: 2.5px solid var(--accent);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+      transition: transform 0.15s ease, border-color 0.4s ease;
+    }
+
+    /* Smooth SVG transitions when not dragging */
+    .smooth-arc {
+      transition: stroke-dashoffset 0.35s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.5s ease;
+    }
+
+    .smooth-hand {
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .no-transition {
+      transition: none !important;
+    }
+
+    /* Subtle pulse for live indicator */
+    @keyframes gentlePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+    .live-dot {
+      animation: gentlePulse 2s ease-in-out infinite;
+    }
+
+    /* Tabular numbers for clean clock digits */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="min-h-screen relative overflow-x-hidden selection:bg-zinc-200">
+  <!-- Ambient dynamic glow -->
+  <div class="ambient-glow" id="ambientGlow"></div>
+
+  <!-- Main Container -->
+  <div class="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+    <!-- Header -->
+    <header class="text-center max-w-2xl mx-auto mb-8 sm:mb-12">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/80 backdrop-blur border border-zinc-200/80 text-xs font-medium text-zinc-500 mb-4 shadow-sm">
+        <span class="w-2 h-2 rounded-full transition-colors duration-500" id="headerDot" style="background-color: var(--accent);"></span>
+        <span>Cuộc đời thu gọn trong một ngày</span>
+      </div>
+      <h1 class="text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-900 mb-3">
+        Đồng Hồ Cuộc Đời 24 Giờ
+      </h1>
+      <p class="text-sm sm:text-base text-zinc-500 leading-relaxed">
+        Nếu cả cuộc đời chỉ gói gọn trong 24 tiếng đồng hồ, lúc này của bạn đang là mấy giờ?
+      </p>
+    </header>
+
+    <!-- Top Grid: Controls + Interactive Clock -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start mb-6">
+      <!-- Left Column: Interactive 24-Hour Clock -->
+      <section class="lg:col-span-7 bg-white rounded-3xl border border-zinc-200/70 shadow-sm p-6 sm:p-8 flex flex-col items-center justify-center relative">
+        <!-- Live Mode Toggle -->
+        <div class="w-full flex items-center justify-between mb-4">
+          <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Mặt đồng hồ 24 giờ</span>
+          <button
+            id="liveToggleBtn"
+            type="button"
+            class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium border border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100 transition-all cursor-pointer"
+            aria-pressed="false"
+          >
+            <span id="liveDot" class="w-2 h-2 rounded-full bg-zinc-300 transition-colors"></span>
+            <span>Đang trôi thực tế</span>
+          </button>
+        </div>
+
+        <!-- SVG 24-Hour Clock -->
+        <div class="relative w-full max-w-[340px] sm:max-w-[380px] aspect-square flex items-center justify-center my-2">
+          <svg id="lifeClockSvg" viewBox="0 0 360 360" class="w-full h-full select-none">
+            <defs>
+              <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000000" flood-opacity="0.12" />
+              </filter>
+            </defs>
+
+            <!-- Outer subtle ring -->
+            <circle cx="180" cy="180" r="158" fill="#FAFAFA" stroke="#E4E4E7" stroke-width="1" />
+
+            <!-- Track circle -->
+            <circle cx="180" cy="180" r="134" fill="none" stroke="#EFEFF1" stroke-width="14" />
+
+            <!-- Progress Arc (rotated -90deg so 00:00 is at 12 o'clock) -->
+            <circle
+              id="progressArc"
+              cx="180"
+              cy="180"
+              r="134"
+              fill="none"
+              stroke="var(--accent)"
+              stroke-width="14"
+              stroke-linecap="round"
+              transform="rotate(-90 180 180)"
+              class="smooth-arc"
+            />
+
+            <!-- Hour Ticks Group (generated via JS) -->
+            <g id="clockTicks"></g>
+
+            <!-- Cardinal Hour Labels (00:00, 06:00, 12:00, 18:00) -->
+            <text x="180" y="66" text-anchor="middle" class="fill-zinc-400 text-[11px] font-semibold tabular-nums">00:00</text>
+            <text x="296" y="184" text-anchor="middle" class="fill-zinc-400 text-[11px] font-semibold tabular-nums">06:00</text>
+            <text x="180" y="302" text-anchor="middle" class="fill-zinc-400 text-[11px] font-semibold tabular-nums">12:00</text>
+            <text x="64" y="184" text-anchor="middle" class="fill-zinc-400 text-[11px] font-semibold tabular-nums">18:00</text>
+
+            <!-- Clock Hand / Indicator Group -->
+            <g id="clockHandGroup" class="smooth-hand" style="transform-origin: 180px 180px;">
+              <!-- Subtle radial line -->
+              <line x1="180" y1="180" x2="180" y2="56" stroke="var(--accent)" stroke-width="2" stroke-opacity="0.35" stroke-linecap="round" />
+              <!-- Outer pointer dot on the arc -->
+              <circle cx="180" cy="46" r="9" fill="#FFFFFF" stroke="var(--accent)" stroke-width="3.5" filter="url(#softShadow)" />
+            </g>
+
+            <!-- Center inner disc -->
+            <circle cx="180" cy="180" r="88" fill="#FFFFFF" stroke="#F4F4F5" stroke-width="1" />
+          </svg>
+
+          <!-- Center Digital Readout Overlay -->
+          <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-6 text-center">
+            <span id="phaseBadge" class="text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-1.5 transition-colors duration-500" style="background-color: var(--accent-soft); color: var(--accent);">
+              Ca chiều
+            </span>
+            <div class="flex items-baseline justify-center tabular-nums">
+              <span id="digitalTime" class="text-4xl sm:text-5xl font-semibold tracking-tight text-zinc-900">14:00</span>
+            </div>
+            <div id="liveSecondsWrap" class="hidden mt-1 text-xs font-medium text-zinc-400 tabular-nums">
+              :<span id="liveSeconds">00.0000</span> giây
+            </div>
+            <span id="centerAgeLabel" class="mt-2 text-xs text-zinc-400 font-medium">
+              35 tuổi / 60 năm
+            </span>
+          </div>
+        </div>
+
+        <!-- Live Mode Subtle Explanation -->
+        <p id="liveExplanation" class="hidden text-xs text-zinc-400 text-center mt-2 max-w-sm">
+          Đang mô phỏng theo tốc độ thực tế: <span id="realSecPerClockSec" class="font-medium text-zinc-600">1 giây đồng hồ ≈ 6 giờ 5 phút</span> ngoài đời thực.
+        </p>
+      </section>
+
+      <!-- Right Column: Controls & Current Stage Card -->
+      <div class="lg:col-span-5 flex flex-col gap-6">
+        <!-- Input Controls Card -->
+        <section class="bg-white rounded-3xl border border-zinc-200/70 shadow-sm p-6">
+          <!-- Age Input -->
+          <div class="mb-6">
+            <div class="flex items-center justify-between mb-3">
+              <label for="ageNumberInput" class="text-sm font-medium text-zinc-700">Tuổi hiện tại của bạn</label>
+              <div class="flex items-center gap-1.5 bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-1.5 focus-within:border-zinc-400 focus-within:bg-white transition-colors">
+                <input
+                  id="ageNumberInput"
+                  type="number"
+                  min="0"
+                  max="60"
+                  step="0.5"
+                  value="35"
+                  class="w-16 text-right text-base font-semibold text-zinc-900 bg-transparent outline-none tabular-nums"
+                />
+                <span class="text-xs text-zinc-400 font-medium">tuổi</span>
+              </div>
+            </div>
+
+            <input
+              id="ageSlider"
+              type="range"
+              min="0"
+              max="60"
+              step="0.1"
+              value="35"
+              aria-label="Thanh trượt tuổi hiện tại"
+            />
+            <div class="flex justify-between text-[11px] text-zinc-400 mt-2 tabular-nums">
+              <span>0 tuổi</span>
+              <span id="sliderMidLabel">30 tuổi</span>
+              <span id="sliderMaxLabel">60 tuổi</span>
+            </div>
+          </div>
+
+          <!-- Divider -->
+          <div class="h-px bg-zinc-100 my-5"></div>
+
+          <!-- Lifespan Segmented Control -->
+          <div>
+            <label class="block text-sm font-medium text-zinc-700 mb-3">Tuổi thọ kỳ vọng</label>
+            <div class="grid grid-cols-3 gap-1.5 p-1 bg-zinc-100/90 rounded-2xl" role="tablist">
+              <button
+                type="button"
+                data-lifespan="60"
+                class="lifespan-btn py-2 px-3 rounded-xl text-xs sm:text-sm font-medium transition-all cursor-pointer bg-white text-zinc-900 shadow-sm"
+              >
+                60 năm
+              </button>
+              <button
+                type="button"
+                data-lifespan="80"
+                class="lifespan-btn py-2 px-3 rounded-xl text-xs sm:text-sm font-medium transition-all cursor-pointer text-zinc-500 hover:text-zinc-800"
+              >
+                80 năm
+              </button>
+              <button
+                type="button"
+                data-lifespan="custom"
+                class="lifespan-btn py-2 px-3 rounded-xl text-xs sm:text-sm font-medium transition-all cursor-pointer text-zinc-500 hover:text-zinc-800"
+              >
+                Tùy chỉnh
+              </button>
+            </div>
+
+            <!-- Custom Lifespan Input (hidden by default) -->
+            <div id="customLifespanWrap" class="hidden mt-3 flex items-center justify-between bg-zinc-50 border border-zinc-200 rounded-2xl px-4 py-2.5">
+              <span class="text-xs text-zinc-500">Nhập tuổi thọ (40 – 120):</span>
+              <div class="flex items-center gap-1.5">
+                <input
+                  id="customLifespanInput"
+                  type="number"
+                  min="40"
+                  max="120"
+                  step="1"
+                  value="75"
+                  class="w-16 text-right text-sm font-semibold text-zinc-900 bg-white border border-zinc-200 rounded-lg px-2 py-1 outline-none focus:border-zinc-400 tabular-nums"
+                />
+                <span class="text-xs text-zinc-400">năm</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Current Stage Highlight Card -->
+        <section class="bg-white rounded-3xl border border-zinc-200/70 shadow-sm p-6 relative overflow-hidden">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Giai đoạn hiện tại</span>
+            <span id="currentStageTime" class="text-xs font-semibold px-2.5 py-1 rounded-full tabular-nums transition-colors duration-500" style="background-color: var(--accent-soft); color: var(--accent);">
+              13:00 – 17:00
+            </span>
+          </div>
+          <h2 id="currentStageTitle" class="text-lg font-semibold text-zinc-900 mb-1.5">
+            Ca chiều: Giờ cao điểm
+          </h2>
+          <p id="currentStageAgeRange" class="text-xs font-medium text-zinc-400 mb-3 tabular-nums">
+            Tương ứng: 32,5 – 42,5 tuổi
+          </p>
+          <p id="currentStageDesc" class="text-sm text-zinc-600 leading-relaxed">
+            Khung giờ áp lực nhất nhưng cũng tạo ra giá trị lớn nhất. Sự nghiệp chín muồi, kinh nghiệm đủ dày, đồng thời gánh vác trách nhiệm quan trọng với gia đình.
+          </p>
+        </section>
+      </div>
+    </div>
+
+    <!-- Summary Metric Cards (3 Minimalist Cards) -->
+    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+      <!-- Card 1: Conversion Rate -->
+      <div class="bg-white rounded-2xl border border-zinc-200/70 shadow-sm p-5">
+        <p class="text-xs font-medium text-zinc-400 mb-1.5">Tỷ lệ quy đổi</p>
+        <p id="metricYearToMin" class="text-xl font-semibold text-zinc-900 tabular-nums">1 năm = 24 phút</p>
+        <p id="metricHourToYear" class="text-xs text-zinc-500 mt-1 tabular-nums">1 giờ đồng hồ = 2,5 năm</p>
+      </div>
+
+      <!-- Card 2: Remaining Time -->
+      <div class="bg-white rounded-2xl border border-zinc-200/70 shadow-sm p-5">
+        <p class="text-xs font-medium text-zinc-400 mb-1.5">Thời gian còn lại trong ngày</p>
+        <p id="metricRemainingTime" class="text-xl font-semibold text-zinc-900 tabular-nums">10 giờ 0 phút</p>
+        <p id="metricRemainingYears" class="text-xs text-zinc-500 mt-1 tabular-nums">Tương ứng còn 25 năm</p>
+      </div>
+
+      <!-- Card 3: Journey Percentage -->
+      <div class="bg-white rounded-2xl border border-zinc-200/70 shadow-sm p-5">
+        <p class="text-xs font-medium text-zinc-400 mb-1.5">Hành trình đã đi qua</p>
+        <div class="flex items-baseline gap-2">
+          <p id="metricPercent" class="text-xl font-semibold text-zinc-900 tabular-nums">58,3%</p>
+          <span class="text-xs text-zinc-400">của 24 giờ</span>
+        </div>
+        <div class="w-full h-1.5 bg-zinc-100 rounded-full mt-2.5 overflow-hidden">
+          <div id="metricPercentBar" class="h-full rounded-full transition-all duration-300" style="width: 58.3%; background-color: var(--accent);"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dynamic 24-Hour Life Schedule -->
+    <section class="bg-white rounded-3xl border border-zinc-200/70 shadow-sm p-6 sm:p-8">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
+        <div>
+          <h3 class="text-lg font-semibold text-zinc-900">Lịch trình 24 giờ của cuộc đời</h3>
+          <p class="text-xs sm:text-sm text-zinc-500 mt-0.5">
+            Chạm vào bất kỳ giai đoạn nào để xem trước đồng hồ di chuyển tới khung giờ đó.
+          </p>
+        </div>
+        <span id="scheduleLifespanNote" class="text-xs font-medium text-zinc-400 tabular-nums">
+          Tính theo mốc 60 năm
+        </span>
+      </div>
+
+      <div id="scheduleList" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <!-- Populated dynamically by JavaScript -->
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="text-center text-xs text-zinc-400 mt-10 pb-4">
+      Mỗi năm trôi qua chỉ ngắn bằng vài chục phút trên chiếc đồng hồ này — hãy sống trọn vẹn từng khung giờ.
+    </footer>
+  </div>
+
+  <script>
+    /**
+     * Đồng Hồ Cuộc Đời 24 Giờ — Logic & Tương tác
+     */
+    (function () {
+      // 8 giai đoạn cuộc đời gắn với khung giờ 24h và bảng màu calm-tech theo thời điểm trong ngày
+      const STAGES = [
+        {
+          id: 0,
+          startHour: 0,
+          endHour: 5,
+          timeLabel: '00:00 – 05:00',
+          shortLabel: 'Đêm sâu',
+          title: 'Giấc ngủ sâu để lớn lên',
+          desc: 'Giai đoạn nạp năng lượng nền tảng. Lớn lên trong vòng tay gia đình, hình thành thể chất và những ký ức đầu đời.',
+          accent: '#4F46E5',
+          accentSoft: '#EEF2FF',
+          accentRing: 'rgba(79, 70, 229, 0.14)',
+        },
+        {
+          id: 1,
+          startHour: 5,
+          endHour: 8,
+          timeLabel: '05:00 – 08:00',
+          shortLabel: 'Bình minh',
+          title: 'Bình minh & chuẩn bị hành trang',
+          desc: 'Thức dậy và chuẩn bị ra khỏi nhà. Khoảng thời gian học hỏi, rèn kỹ năng và chọn hướng đi trước khi vào đường đua.',
+          accent: '#E16B5A',
+          accentSoft: '#FFF1EE',
+          accentRing: 'rgba(225, 107, 90, 0.16)',
+        },
+        {
+          id: 2,
+          startHour: 8,
+          endHour: 12,
+          timeLabel: '08:00 – 12:00',
+          shortLabel: 'Ca sáng',
+          title: 'Ca sáng: Khởi động & thử sai',
+          desc: 'Bắt đầu ngày làm việc với năng lượng cao nhất. Va vấp, thử nghiệm, xây dựng nền móng sự nghiệp và tài chính.',
+          accent: '#0284C7',
+          accentSoft: '#F0F9FF',
+          accentRing: 'rgba(2, 132, 199, 0.15)',
+        },
+        {
+          id: 3,
+          startHour: 12,
+          endHour: 13,
+          timeLabel: '12:00 – 13:00',
+          shortLabel: 'Nghỉ trưa',
+          title: 'Nghỉ trưa: Khoảng lặng giữa ngày',
+          desc: 'Điểm dừng ngắn để nạp lại sức và nhìn lại buổi sáng đã qua. Nhiều bước ngoặt lớn về gia đình và sự nghiệp bắt đầu từ đây.',
+          accent: '#059669',
+          accentSoft: '#ECFDF5',
+          accentRing: 'rgba(5, 150, 105, 0.15)',
+        },
+        {
+          id: 4,
+          startHour: 13,
+          endHour: 17,
+          timeLabel: '13:00 – 17:00',
+          shortLabel: 'Ca chiều',
+          title: 'Ca chiều: Giờ cao điểm',
+          desc: 'Khung giờ áp lực nhất nhưng cũng tạo ra giá trị lớn nhất. Sự nghiệp chín muồi song hành cùng trách nhiệm lớn với gia đình.',
+          accent: '#D97706',
+          accentSoft: '#FFFBEB',
+          accentRing: 'rgba(217, 119, 6, 0.16)',
+        },
+        {
+          id: 5,
+          startHour: 17,
+          endHour: 20,
+          timeLabel: '17:00 – 20:00',
+          shortLabel: 'Hoàng hôn',
+          title: 'Tan tầm hay... tăng ca?',
+          desc: 'Mặt trời bắt đầu xuống. Người đã tích lũy tốt sẽ chuyển sang làm việc chọn lọc và tận hưởng; người chưa kịp chuẩn bị sẽ phải tăng ca.',
+          accent: '#EA580C',
+          accentSoft: '#FFF7ED',
+          accentRing: 'rgba(234, 88, 12, 0.16)',
+        },
+        {
+          id: 6,
+          startHour: 20,
+          endHour: 22,
+          timeLabel: '20:00 – 22:00',
+          shortLabel: 'Buổi tối',
+          title: 'Buổi tối: Quây quần & thu dọn',
+          desc: 'Ánh đèn trong nhà ấm hơn ngoài đường. Ưu tiên sức khỏe, giữ lại những mối quan hệ chất lượng và buông bớt điều không còn quan trọng.',
+          accent: '#7C3AED',
+          accentSoft: '#F5F3FF',
+          accentRing: 'rgba(124, 58, 237, 0.15)',
+        },
+        {
+          id: 7,
+          startHour: 22,
+          endHour: 24,
+          timeLabel: '22:00 – 24:00',
+          shortLabel: 'Đêm muộn',
+          title: 'Đêm muộn: Tắt đèn & bình yên',
+          desc: 'Giai đoạn nghỉ hưu trọn vẹn. Không còn chạy theo deadline, chỉ còn sự thong dong và khép lại một ngày không hối tiếc.',
+          accent: '#334155',
+          accentSoft: '#F1F5F9',
+          accentRing: 'rgba(51, 65, 85, 0.14)',
+        },
+      ];
+
+      // State
+      let state = {
+        age: 35,
+        lifespan: 60,
+        lifespanMode: '60', // '60' | '80' | 'custom'
+        isLive: false,
+        liveStartPerf: 0,
+        liveBaseAge: 35,
+        rafId: null,
+      };
+
+      // DOM Elements
+      const ageSlider = document.getElementById('ageSlider');
+      const ageNumberInput = document.getElementById('ageNumberInput');
+      const sliderMidLabel = document.getElementById('sliderMidLabel');
+      const sliderMaxLabel = document.getElementById('sliderMaxLabel');
+      const lifespanBtns = document.querySelectorAll('.lifespan-btn');
+      const customLifespanWrap = document.getElementById('customLifespanWrap');
+      const customLifespanInput = document.getElementById('customLifespanInput');
+
+      const progressArc = document.getElementById('progressArc');
+      const clockHandGroup = document.getElementById('clockHandGroup');
+      const clockTicks = document.getElementById('clockTicks');
+      const digitalTime = document.getElementById('digitalTime');
+      const phaseBadge = document.getElementById('phaseBadge');
+      const centerAgeLabel = document.getElementById('centerAgeLabel');
+
+      const liveToggleBtn = document.getElementById('liveToggleBtn');
+      const liveDot = document.getElementById('liveDot');
+      const liveSecondsWrap = document.getElementById('liveSecondsWrap');
+      const liveSeconds = document.getElementById('liveSeconds');
+      const liveExplanation = document.getElementById('liveExplanation');
+      const realSecPerClockSec = document.getElementById('realSecPerClockSec');
+
+      const currentStageTime = document.getElementById('currentStageTime');
+      const currentStageTitle = document.getElementById('currentStageTitle');
+      const currentStageAgeRange = document.getElementById('currentStageAgeRange');
+      const currentStageDesc = document.getElementById('currentStageDesc');
+
+      const metricYearToMin = document.getElementById('metricYearToMin');
+      const metricHourToYear = document.getElementById('metricHourToYear');
+      const metricRemainingTime = document.getElementById('metricRemainingTime');
+      const metricRemainingYears = document.getElementById('metricRemainingYears');
+      const metricPercent = document.getElementById('metricPercent');
+      const metricPercentBar = document.getElementById('metricPercentBar');
+
+      const scheduleList = document.getElementById('scheduleList');
+      const scheduleLifespanNote = document.getElementById('scheduleLifespanNote');
+
+      // SVG Arc math
+      const ARC_RADIUS = 134;
+      const ARC_CIRCUMFERENCE = 2 * Math.PI * ARC_RADIUS;
+      progressArc.style.strokeDasharray = `${ARC_CIRCUMFERENCE}`;
+
+      // Format number cleanly in Vietnamese style (comma decimal, max 1 decimal if needed)
+      function formatNum(num, maxDecimals = 1) {
+        const rounded = Math.round(num * Math.pow(10, maxDecimals)) / Math.pow(10, maxDecimals);
+        return rounded.toLocaleString('vi-VN', {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: maxDecimals,
+        });
+      }
+
+      // Draw 24-hour ticks on SVG once
+      function drawClockTicks() {
+        const svgNS = 'http://www.w3.org/2000/svg';
+        clockTicks.innerHTML = '';
+        for (let i = 0; i < 24; i++) {
+          const angleDeg = i * 15; // 360 / 24 = 15 degrees per hour
+          const angleRad = ((angleDeg - 90) * Math.PI) / 180;
+          const isMajor = i % 6 === 0;
+          const innerR = isMajor ? 114 : 119;
+          const outerR = 123;
+
+          const x1 = 180 + innerR * Math.cos(angleRad);
+          const y1 = 180 + innerR * Math.sin(angleRad);
+          const x2 = 180 + outerR * Math.cos(angleRad);
+          const y2 = 180 + outerR * Math.sin(angleRad);
+
+          const line = document.createElementNS(svgNS, 'line');
+          line.setAttribute('x1', x1.toFixed(2));
+          line.setAttribute('y1', y1.toFixed(2));
+          line.setAttribute('x2', x2.toFixed(2));
+          line.setAttribute('y2', y2.toFixed(2));
+          line.setAttribute('stroke', isMajor ? '#A1A1AA' : '#D4D4D8');
+          line.setAttribute('stroke-width', isMajor ? '2' : '1.25');
+          line.setAttribute('stroke-linecap', 'round');
+          clockTicks.appendChild(line);
+        }
+      }
+
+      // Find stage for a given hour (0 to 24)
+      function getStageByHour(hour) {
+        if (hour >= 24) return STAGES[STAGES.length - 1];
+        return STAGES.find((s) => hour >= s.startHour && hour < s.endHour) || STAGES[0];
+      }
+
+      // Update CSS variables for calm-tech time-of-day theme
+      function applyTheme(stage) {
+        const root = document.documentElement;
+        root.style.setProperty('--accent', stage.accent);
+        root.style.setProperty('--accent-soft', stage.accentSoft);
+        root.style.setProperty('--accent-ring', stage.accentRing);
+      }
+
+      // Render the 8-stage dynamic schedule list
+      function renderSchedule(activeStageId) {
+        scheduleLifespanNote.textContent = `Tính theo mốc ${state.lifespan} năm`;
+        scheduleList.innerHTML = '';
+
+        STAGES.forEach((stage) => {
+          const startAge = (stage.startHour / 24) * state.lifespan;
+          const endAge = (stage.endHour / 24) * state.lifespan;
+          const isActive = stage.id === activeStageId;
+
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = [
+            'text-left p-4 rounded-2xl border transition-all duration-200 cursor-pointer flex flex-col gap-1.5',
+            isActive
+              ? 'bg-zinc-50/90 border-zinc-300 shadow-sm ring-1 ring-zinc-200'
+              : 'bg-white border-zinc-100 hover:border-zinc-200 hover:bg-zinc-50/50',
+          ].join(' ');
+
+          card.innerHTML = `
+            <div class="flex items-center justify-between gap-2 w-full">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${stage.accent};"></span>
+                <span class="text-xs font-semibold tabular-nums ${isActive ? 'text-zinc-900' : 'text-zinc-500'}">${stage.timeLabel}</span>
+              </div>
+              <span class="text-[11px] font-medium tabular-nums px-2 py-0.5 rounded-full ${isActive ? 'bg-white text-zinc-800 border border-zinc-200' : 'bg-zinc-100/80 text-zinc-500'}">
+                ${formatNum(startAge, 1)} – ${formatNum(endAge, 1)} tuổi
+              </span>
+            </div>
+            <div class="text-sm font-semibold text-zinc-900 mt-0.5">${stage.title}</div>
+            <p class="text-xs text-zinc-500 leading-relaxed line-clamp-2">${stage.desc}</p>
+          `;
+
+          // Click to preview this stage on the clock
+          card.addEventListener('click', () => {
+            const midHour = (stage.startHour + stage.endHour) / 2;
+            const targetAge = Math.round(((midHour / 24) * state.lifespan) * 10) / 10;
+            setAge(targetAge, true);
+          });
+
+          scheduleList.appendChild(card);
+        });
+      }
+
+      // Main UI update function
+      function updateUI(effectiveAge = state.age, skipScheduleRebuild = false) {
+        const clampedAge = Math.max(0, Math.min(state.lifespan, effectiveAge));
+        const ratio = state.lifespan > 0 ? clampedAge / state.lifespan : 0;
+        const totalClockSeconds = ratio * 86400; // 24 * 3600
+        const currentHourFloat = ratio * 24;
+
+        // Format HH:MM
+        let hours = Math.floor(totalClockSeconds / 3600);
+        let minutes = Math.floor((totalClockSeconds % 3600) / 60);
+        let secondsFloat = totalClockSeconds % 60;
+
+        if (ratio >= 1) {
+          hours = 24;
+          minutes = 0;
+          secondsFloat = 0;
+        }
+
+        const hh = String(hours).padStart(2, '0');
+        const mm = String(minutes).padStart(2, '0');
+        digitalTime.textContent = `${hh}:${mm}`;
+
+        if (state.isLive) {
+          liveSeconds.textContent = secondsFloat.toFixed(4).padStart(7, '0');
+        }
+
+        // Update SVG progress arc & hand
+        const dashOffset = ARC_CIRCUMFERENCE * (1 - ratio);
+        progressArc.style.strokeDashoffset = `${dashOffset}`;
+        clockHandGroup.style.transform = `rotate(${ratio * 360}deg)`;
+
+        // Stage & Theme
+        const stage = getStageByHour(currentHourFloat);
+        applyTheme(stage);
+
+        phaseBadge.textContent = stage.shortLabel;
+        centerAgeLabel.textContent = `${formatNum(clampedAge, 1)} tuổi / ${state.lifespan} năm`;
+
+        // Update Current Stage Card
+        const stageStartAge = (stage.startHour / 24) * state.lifespan;
+        const stageEndAge = (stage.endHour / 24) * state.lifespan;
+        currentStageTime.textContent = stage.timeLabel;
+        currentStageTitle.textContent = stage.title;
+        currentStageAgeRange.textContent = `Tương ứng: ${formatNum(stageStartAge, 1)} – ${formatNum(stageEndAge, 1)} tuổi`;
+        currentStageDesc.textContent = stage.desc;
+
+        // Update Summary Metrics
+        const minutesPerYear = (24 * 60) / state.lifespan;
+        const yearsPerHour = state.lifespan / 24;
+        metricYearToMin.textContent = `1 năm = ${formatNum(minutesPerYear, 1)} phút`;
+        metricHourToYear.textContent = `1 giờ đồng hồ = ${formatNum(yearsPerHour, 2)} năm`;
+
+        const remainingMinutesTotal = Math.max(0, Math.round((1 - ratio) * 24 * 60));
+        const remHours = Math.floor(remainingMinutesTotal / 60);
+        const remMins = remainingMinutesTotal % 60;
+        const remYears = Math.max(0, state.lifespan - clampedAge);
+        metricRemainingTime.textContent = `${remHours} giờ ${remMins} phút`;
+        metricRemainingYears.textContent = `Tương ứng còn ${formatNum(remYears, 1)} năm`;
+
+        const percentVal = ratio * 100;
+        metricPercent.textContent = `${formatNum(percentVal, 1)}%`;
+        metricPercentBar.style.width = `${percentVal.toFixed(2)}%`;
+
+        // Live mode real-time ratio text
+        const realSecPerLifeSec = (state.lifespan * 365.2425 * 86400) / 86400; // = lifespan * 365.2425 seconds
+        const realHours = Math.floor(realSecPerLifeSec / 3600);
+        const realMins = Math.round((realSecPerLifeSec % 3600) / 60);
+        realSecPerClockSec.textContent = `1 giây đồng hồ ≈ ${realHours} giờ ${realMins} phút`;
+
+        // Rebuild schedule list unless we are in rapid live-tick animation
+        if (!skipScheduleRebuild) {
+          renderSchedule(stage.id);
+        }
+      }
+
+      // Set age and sync inputs
+      function setAge(newAge, resetLiveBase = true) {
+        const clamped = Math.max(0, Math.min(state.lifespan, Number(newAge) || 0));
+        state.age = clamped;
+        ageSlider.value = clamped;
+        ageNumberInput.value = Math.round(clamped * 10) / 10;
+
+        if (resetLiveBase) {
+          state.liveBaseAge = clamped;
+          state.liveStartPerf = performance.now();
+        }
+        updateUI(clamped, false);
+      }
+
+      // Set lifespan and sync slider bounds
+      function setLifespan(newLifespan) {
+        const clampedLifespan = Math.max(40, Math.min(120, Math.round(Number(newLifespan) || 60)));
+        state.lifespan = clampedLifespan;
+
+        ageSlider.max = clampedLifespan;
+        ageNumberInput.max = clampedLifespan;
+        sliderMidLabel.textContent = `${Math.round(clampedLifespan / 2)} tuổi`;
+        sliderMaxLabel.textContent = `${clampedLifespan} tuổi`;
+
+        // Clamp current age if it exceeds new lifespan
+        if (state.age > clampedLifespan) {
+          state.age = clampedLifespan;
+        }
+        setAge(state.age, true);
+      }
+
+      // Live Mode Animation Loop
+      function liveTick() {
+        if (!state.isLive) return;
+        const elapsedRealSec = (performance.now() - state.liveStartPerf) / 1000;
+        const realSecPerYear = 365.2425 * 86400;
+        const effectiveAge = Math.min(state.lifespan, state.liveBaseAge + elapsedRealSec / realSecPerYear);
+
+        updateUI(effectiveAge, true);
+        state.rafId = requestAnimationFrame(liveTick);
+      }
+
+      function toggleLiveMode() {
+        state.isLive = !state.isLive;
+        liveToggleBtn.setAttribute('aria-pressed', String(state.isLive));
+
+        if (state.isLive) {
+          state.liveBaseAge = state.age;
+          state.liveStartPerf = performance.now();
+
+          liveToggleBtn.classList.remove('bg-zinc-50', 'text-zinc-600', 'border-zinc-200');
+          liveToggleBtn.classList.add('bg-zinc-900', 'text-white', 'border-zinc-900');
+          liveDot.classList.remove('bg-zinc-300');
+          liveDot.classList.add('bg-emerald-400', 'live-dot');
+          liveSecondsWrap.classList.remove('hidden');
+          liveExplanation.classList.remove('hidden');
+
+          progressArc.classList.add('no-transition');
+          clockHandGroup.classList.add('no-transition');
+          liveTick();
+        } else {
+          if (state.rafId) cancelAnimationFrame(state.rafId);
+
+          liveToggleBtn.classList.add('bg-zinc-50', 'text-zinc-600', 'border-zinc-200');
+          liveToggleBtn.classList.remove('bg-zinc-900', 'text-white', 'border-zinc-900');
+          liveDot.classList.add('bg-zinc-300');
+          liveDot.classList.remove('bg-emerald-400', 'live-dot');
+          liveSecondsWrap.classList.add('hidden');
+          liveExplanation.classList.add('hidden');
+
+          progressArc.classList.remove('no-transition');
+          clockHandGroup.classList.remove('no-transition');
+          updateUI(state.age, false);
+        }
+      }
+
+      // Event Listeners
+      ageSlider.addEventListener('input', (e) => {
+        progressArc.classList.add('no-transition');
+        clockHandGroup.classList.add('no-transition');
+        setAge(parseFloat(e.target.value), true);
+      });
+
+      ageSlider.addEventListener('change', () => {
+        if (!state.isLive) {
+          progressArc.classList.remove('no-transition');
+          clockHandGroup.classList.remove('no-transition');
+        }
+      });
+
+      ageNumberInput.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (!isNaN(val)) {
+          const clamped = Math.max(0, Math.min(state.lifespan, val));
+          state.age = clamped;
+          ageSlider.value = clamped;
+          state.liveBaseAge = clamped;
+          state.liveStartPerf = performance.now();
+          updateUI(clamped, false);
+        }
+      });
+
+      ageNumberInput.addEventListener('blur', () => {
+        setAge(state.age, true);
+      });
+
+      lifespanBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.lifespan;
+          state.lifespanMode = mode;
+
+          // Update active button styles
+          lifespanBtns.forEach((b) => {
+            b.classList.remove('bg-white', 'text-zinc-900', 'shadow-sm');
+            b.classList.add('text-zinc-500');
+          });
+          btn.classList.add('bg-white', 'text-zinc-900', 'shadow-sm');
+          btn.classList.remove('text-zinc-500');
+
+          if (mode === 'custom') {
+            customLifespanWrap.classList.remove('hidden');
+            setLifespan(customLifespanInput.value);
+          } else {
+            customLifespanWrap.classList.add('hidden');
+            setLifespan(Number(mode));
+          }
+        });
+      });
+
+      customLifespanInput.addEventListener('input', (e) => {
+        const val = parseInt(e.target.value, 10);
+        if (!isNaN(val) && val >= 40 && val <= 120) {
+          setLifespan(val);
+        }
+      });
+
+      customLifespanInput.addEventListener('blur', () => {
+        const val = parseInt(customLifespanInput.value, 10);
+        const clamped = Math.max(40, Math.min(120, isNaN(val) ? 75 : val));
+        customLifespanInput.value = clamped;
+        setLifespan(clamped);
+      });
+
+      liveToggleBtn.addEventListener('click', toggleLiveMode);
+
+      // Initialize
+      drawClockTicks();
+      setLifespan(60);
+      setAge(35, true);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --canvas: #F7F6F2;
+  --surface: #FFFFFF;
+  --border-subtle: #E7E5E0;
+  --accent: #D97706;
+  --accent-soft: #FFFBEB;
+  --accent-ring: rgba(217, 119, 6, 0.14);
+}
+
+html {
+  background-color: var(--canvas);
+  color: #18181B;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background-color: var(--canvas);
+  color: #18181B;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Warm daylight ambient glow shifting softly with active time-of-day stage */
+.ambient-glow {
+  position: fixed;
+  top: -220px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1080px, 130vw);
+  height: 540px;
+  background: radial-gradient(
+    ellipse at center,
+    var(--accent-ring) 0%,
+    rgba(247, 246, 242, 0) 72%
+  );
+  pointer-events: none;
+  z-index: 0;
+  transition: background 0.7s ease;
+}
+
+/* Calm-tech custom range slider */
+input[type="range"].life-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].life-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 2.5px solid var(--accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.4s ease;
+}
+
+input[type="range"].life-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+input[type="range"].life-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px var(--accent-ring), 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+input[type="range"].life-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 2.5px solid var(--accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.4s ease;
+}
+
+/* Smooth hand movement when jumping between ages (disabled during drag or live tick) */
+.smooth-hand {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.no-transition {
+  transition: none !important;
+}
+
+/* Subtle workspace reveal animation (compositor-only opacity + transform) */
+@keyframes panelReveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-panel-reveal {
+  animation: panelReveal 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Subtle pulse strictly for active live-time simulation */
+@keyframes gentlePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.85);
+  }
+}
+
+.live-indicator-pulse {
+  animation: gentlePulse 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .smooth-hand,
+  .ambient-glow,
+  .live-indicator-pulse,
+  .animate-panel-reveal {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,505 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BackupModal } from './components/BackupModal';
+import { HeroLifeClock } from './components/HeroLifeClock';
+import { LifeJournalView } from './components/LifeJournalView';
+import { SettingsView } from './components/SettingsView';
+import { StageWorkspace } from './components/StageWorkspace';
+import { StagesOverview } from './components/StagesOverview';
+import { AppView, TopNav } from './components/TopNav';
+import {
+  LifeJournalData,
+  SavedPrefs,
+  createId,
+  loadJournalData,
+  loadPrefs,
+  saveJournalData,
+  savePrefs,
+} from './data/journalStore';
+import {
+  LIFE_STAGES,
+  LifespanMode,
+  MoodId,
+  REAL_SECONDS_PER_YEAR,
+  computeClockMetrics,
+} from './data/lifeStages';
+
+export default function App() {
+  const initialPrefs = useMemo(() => loadPrefs(), []);
+  const initialJournal = useMemo(() => loadJournalData(), []);
+
+  const [activeView, setActiveView] = useState<AppView>('clock');
+  const [selectedStageId, setSelectedStageId] = useState<number | null>(null);
+  const [isBackupOpen, setIsBackupOpen] = useState<boolean>(false);
+
+  const [age, setAge] = useState<number>(initialPrefs.age);
+  const [lifespan, setLifespan] = useState<number>(initialPrefs.lifespan);
+  const [lifespanMode, setLifespanMode] = useState<LifespanMode>(
+    initialPrefs.lifespanMode
+  );
+  const [customLifespan, setCustomLifespan] = useState<number>(
+    initialPrefs.customLifespan
+  );
+
+  const [journalData, setJournalData] = useState<LifeJournalData>(initialJournal);
+
+  const [isLive, setIsLive] = useState<boolean>(false);
+  const [liveEffectiveAge, setLiveEffectiveAge] = useState<number>(initialPrefs.age);
+  const [isScrubbing, setIsScrubbing] = useState<boolean>(false);
+
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const liveBaseAgeRef = useRef<number>(initialPrefs.age);
+  const liveStartPerfRef = useRef<number>(0);
+
+  const showToast = useCallback((message: string) => {
+    setToastMsg(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMsg(null);
+      toastTimerRef.current = null;
+    }, 2600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Persist user preferences locally
+  useEffect(() => {
+    savePrefs({ age, lifespan, lifespanMode, customLifespan });
+  }, [age, lifespan, lifespanMode, customLifespan]);
+
+  // Persist journal & plans locally
+  useEffect(() => {
+    saveJournalData(journalData);
+  }, [journalData]);
+
+  // Live time animation loop
+  useEffect(() => {
+    if (!isLive) {
+      setLiveEffectiveAge(age);
+      return;
+    }
+
+    liveBaseAgeRef.current = age;
+    liveStartPerfRef.current = performance.now();
+
+    let rafId = 0;
+    const tick = () => {
+      const elapsedRealSec = (performance.now() - liveStartPerfRef.current) / 1000;
+      const nextAge = Math.min(
+        lifespan,
+        liveBaseAgeRef.current + elapsedRealSec / REAL_SECONDS_PER_YEAR
+      );
+      setLiveEffectiveAge(nextAge);
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isLive, age, lifespan]);
+
+  const displayedAge = isLive ? liveEffectiveAge : age;
+  const metrics = useMemo(
+    () => computeClockMetrics(displayedAge, lifespan),
+    [displayedAge, lifespan]
+  );
+
+  // Determine active ambient lighting stage (selected arc on clock or current life stage)
+  const ambientStage = useMemo(() => {
+    if (activeView === 'clock' && selectedStageId !== null) {
+      return LIFE_STAGES[selectedStageId] ?? metrics.stage;
+    }
+    return metrics.stage;
+  }, [activeView, selectedStageId, metrics.stage]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--accent', ambientStage.accent);
+    root.style.setProperty('--accent-soft', ambientStage.accentSoft);
+    root.style.setProperty('--accent-ring', ambientStage.accentRing);
+  }, [ambientStage]);
+
+  // Map of saved item counts per stage (for subtle indicators on the clock rim)
+  const stageActivityMap = useMemo(() => {
+    const counts: Record<number, number> = {};
+    journalData.entries.forEach((e) => {
+      counts[e.stageId] = (counts[e.stageId] ?? 0) + 1;
+    });
+    journalData.plans.forEach((p) => {
+      counts[p.stageId] = (counts[p.stageId] ?? 0) + 1;
+    });
+    Object.entries(journalData.stageVisions).forEach(([stageIdStr, note]) => {
+      if (note && note.trim().length > 0) {
+        const id = Number(stageIdStr);
+        counts[id] = (counts[id] ?? 0) + 1;
+      }
+    });
+    return counts;
+  }, [journalData]);
+
+  // Age & Lifespan handlers
+  const updateAge = useCallback(
+    (nextRaw: number) => {
+      const clamped = Math.max(
+        0,
+        Math.min(lifespan, Number.isFinite(nextRaw) ? nextRaw : 0)
+      );
+      setAge(clamped);
+      liveBaseAgeRef.current = clamped;
+      liveStartPerfRef.current = performance.now();
+      setLiveEffectiveAge(clamped);
+    },
+    [lifespan]
+  );
+
+  const applyLifespan = useCallback((nextLifespan: number) => {
+    const clampedLifespan = Math.max(40, Math.min(120, Math.round(nextLifespan)));
+    setLifespan(clampedLifespan);
+    setAge((prevAge) => {
+      const nextAge = Math.min(prevAge, clampedLifespan);
+      liveBaseAgeRef.current = nextAge;
+      liveStartPerfRef.current = performance.now();
+      setLiveEffectiveAge(nextAge);
+      return nextAge;
+    });
+  }, []);
+
+  const handleLifespanModeChange = useCallback(
+    (mode: LifespanMode) => {
+      setLifespanMode(mode);
+      if (mode === '60') {
+        applyLifespan(60);
+      } else if (mode === '80') {
+        applyLifespan(80);
+      } else {
+        applyLifespan(customLifespan);
+      }
+    },
+    [applyLifespan, customLifespan]
+  );
+
+  const handleCustomLifespanChange = useCallback(
+    (val: number) => {
+      const clamped = Math.max(40, Math.min(120, Math.round(val)));
+      setCustomLifespan(clamped);
+      applyLifespan(clamped);
+    },
+    [applyLifespan]
+  );
+
+  const handleToggleLive = useCallback(() => {
+    setIsLive((prev) => {
+      if (!prev) {
+        liveBaseAgeRef.current = age;
+        liveStartPerfRef.current = performance.now();
+      }
+      return !prev;
+    });
+  }, [age]);
+
+  // Arc selection on clock (toggles off if clicking the same arc)
+  const handleSelectArcOnClock = useCallback((stageId: number) => {
+    setSelectedStageId((prev) => (prev === stageId ? null : stageId));
+  }, []);
+
+  // Jump from other views directly to a specific stage on the clock
+  const handleInspectStageOnClock = useCallback((stageId: number) => {
+    setSelectedStageId(stageId);
+    setActiveView('clock');
+  }, []);
+
+  // Journal & Plan CRUD handlers
+  const handleAddEntry = useCallback(
+    (payload: {
+      stageId: number;
+      ageMilestone: number;
+      mood: MoodId;
+      promptUsed?: string;
+      content: string;
+    }) => {
+      const now = new Date().toISOString();
+      setJournalData((prev) => ({
+        ...prev,
+        entries: [
+          ...prev.entries,
+          {
+            id: createId(),
+            stageId: payload.stageId,
+            ageMilestone: payload.ageMilestone,
+            mood: payload.mood,
+            promptUsed: payload.promptUsed,
+            content: payload.content,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+      }));
+      showToast('Đã lưu kỷ niệm vào cuốn sổ của bạn.');
+    },
+    [showToast]
+  );
+
+  const handleUpdateEntry = useCallback(
+    (
+      id: string,
+      payload: {
+        ageMilestone: number;
+        mood: MoodId;
+        promptUsed?: string;
+        content: string;
+      }
+    ) => {
+      const now = new Date().toISOString();
+      setJournalData((prev) => ({
+        ...prev,
+        entries: prev.entries.map((entry) =>
+          entry.id === id
+            ? {
+                ...entry,
+                ageMilestone: payload.ageMilestone,
+                mood: payload.mood,
+                promptUsed: payload.promptUsed,
+                content: payload.content,
+                updatedAt: now,
+              }
+            : entry
+        ),
+      }));
+      showToast('Đã cập nhật kỷ niệm.');
+    },
+    [showToast]
+  );
+
+  const handleDeleteEntry = useCallback(
+    (id: string) => {
+      setJournalData((prev) => ({
+        ...prev,
+        entries: prev.entries.filter((entry) => entry.id !== id),
+      }));
+      showToast('Đã xóa kỷ niệm.');
+    },
+    [showToast]
+  );
+
+  const handleAddPlan = useCallback(
+    (payload: { stageId: number; text: string; targetAge?: number }) => {
+      setJournalData((prev) => ({
+        ...prev,
+        plans: [
+          ...prev.plans,
+          {
+            id: createId(),
+            stageId: payload.stageId,
+            text: payload.text,
+            targetAge: payload.targetAge,
+            completed: false,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      }));
+      showToast('Đã thêm mục tiêu mới.');
+    },
+    [showToast]
+  );
+
+  const handleTogglePlan = useCallback((id: string) => {
+    setJournalData((prev) => ({
+      ...prev,
+      plans: prev.plans.map((plan) =>
+        plan.id === id ? { ...plan, completed: !plan.completed } : plan
+      ),
+    }));
+  }, []);
+
+  const handleDeletePlan = useCallback(
+    (id: string) => {
+      setJournalData((prev) => ({
+        ...prev,
+        plans: prev.plans.filter((plan) => plan.id !== id),
+      }));
+      showToast('Đã xóa mục tiêu.');
+    },
+    [showToast]
+  );
+
+  const handleChangeVision = useCallback((stageId: number, value: string) => {
+    setJournalData((prev) => ({
+      ...prev,
+      stageVisions: {
+        ...prev.stageVisions,
+        [stageId]: value,
+      },
+    }));
+  }, []);
+
+  const handleRestoreBackup = useCallback(
+    (restored: { prefs?: SavedPrefs; journal: LifeJournalData }) => {
+      setJournalData(restored.journal);
+      if (restored.prefs) {
+        setLifespanMode(restored.prefs.lifespanMode);
+        setCustomLifespan(restored.prefs.customLifespan);
+        setLifespan(restored.prefs.lifespan);
+        setAge(restored.prefs.age);
+        liveBaseAgeRef.current = restored.prefs.age;
+        liveStartPerfRef.current = performance.now();
+        setLiveEffectiveAge(restored.prefs.age);
+      }
+      showToast('Đã khôi phục dữ liệu từ bản sao lưu.');
+    },
+    [showToast]
+  );
+
+  const selectedStage =
+    selectedStageId !== null ? LIFE_STAGES[selectedStageId] ?? null : null;
+
+  const selectedStageEntries = useMemo(
+    () =>
+      selectedStage
+        ? journalData.entries.filter((e) => e.stageId === selectedStage.id)
+        : [],
+    [journalData.entries, selectedStage]
+  );
+
+  const selectedStagePlans = useMemo(
+    () =>
+      selectedStage
+        ? journalData.plans.filter((p) => p.stageId === selectedStage.id)
+        : [],
+    [journalData.plans, selectedStage]
+  );
+
+  return (
+    <div className="min-h-screen relative flex flex-col selection:bg-stone-200 selection:text-zinc-900">
+      {/* Subtle Ambient Daylight Glow */}
+      <div className="ambient-glow" aria-hidden="true" />
+
+      {/* Clean 3-Zone Top Bar */}
+      <TopNav
+        activeView={activeView}
+        onChangeView={setActiveView}
+        onOpenBackup={() => setIsBackupOpen(true)}
+      />
+
+      {/* Main Content Sanctuary */}
+      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+        {activeView === 'clock' && (
+          <div className="flex flex-col items-center">
+            {/* Serene Minimal Header */}
+            <header className="text-center max-w-xl mx-auto mb-6 sm:mb-8">
+              <h1 className="font-display text-3xl sm:text-[2.45rem] font-medium tracking-tight text-zinc-900 leading-[1.16] text-balance">
+                Lúc này của bạn là mấy giờ?
+              </h1>
+              <p className="text-sm text-zinc-500 mt-2 leading-relaxed text-balance">
+                Nếu cả cuộc đời gói gọn trong 24 tiếng, mỗi cung màu là một chương để nhìn lại và viết tiếp.
+              </p>
+            </header>
+
+            {/* Focal Centerpiece: Multi-Colored 24-Hour Clock */}
+            <HeroLifeClock
+              metrics={metrics}
+              lifespan={lifespan}
+              selectedStageId={selectedStageId}
+              stageActivityMap={stageActivityMap}
+              isLive={isLive}
+              disableTransitions={isScrubbing}
+              onSelectStage={handleSelectArcOnClock}
+              onToggleLive={handleToggleLive}
+              onOpenSettings={() => setActiveView('settings')}
+              onScrubStart={() => setIsScrubbing(true)}
+              onScrubAge={updateAge}
+              onScrubEnd={() => setIsScrubbing(false)}
+            />
+
+            {/* Expandable Inline Stage Journal & Plans Workspace */}
+            {selectedStage && (
+              <StageWorkspace
+                stage={selectedStage}
+                currentAge={metrics.clampedAge}
+                lifespan={lifespan}
+                entries={selectedStageEntries}
+                plans={selectedStagePlans}
+                visionNote={journalData.stageVisions[selectedStage.id] ?? ''}
+                onSelectStage={(id) => setSelectedStageId(id)}
+                onClose={() => setSelectedStageId(null)}
+                onAddEntry={handleAddEntry}
+                onUpdateEntry={handleUpdateEntry}
+                onDeleteEntry={handleDeleteEntry}
+                onAddPlan={handleAddPlan}
+                onTogglePlan={handleTogglePlan}
+                onDeletePlan={handleDeletePlan}
+                onChangeVision={handleChangeVision}
+              />
+            )}
+          </div>
+        )}
+
+        {activeView === 'stages' && (
+          <StagesOverview
+            currentAge={metrics.clampedAge}
+            lifespan={lifespan}
+            journalData={journalData}
+            onInspectStageOnClock={handleInspectStageOnClock}
+          />
+        )}
+
+        {activeView === 'journal' && (
+          <LifeJournalView
+            journalData={journalData}
+            onInspectStageOnClock={handleInspectStageOnClock}
+            onTogglePlan={handleTogglePlan}
+            onDeleteEntry={handleDeleteEntry}
+            onDeletePlan={handleDeletePlan}
+            onGoToClock={() => setActiveView('clock')}
+          />
+        )}
+
+        {activeView === 'settings' && (
+          <SettingsView
+            age={age}
+            lifespan={lifespan}
+            lifespanMode={lifespanMode}
+            customLifespan={customLifespan}
+            metrics={metrics}
+            onAgeChange={updateAge}
+            onLifespanModeChange={handleLifespanModeChange}
+            onCustomLifespanChange={handleCustomLifespanChange}
+            onBackToClock={() => setActiveView('clock')}
+          />
+        )}
+      </main>
+
+      {/* Quiet Contemplative Footer */}
+      <footer className="relative z-10 text-center text-xs text-zinc-400 px-4 py-8 max-w-lg mx-auto leading-relaxed">
+        Mỗi năm trôi qua chỉ ngắn bằng vài chục phút trên chiếc đồng hồ này — hãy sống trọn vẹn từng khung giờ.
+      </footer>
+
+      {/* Backup & Restore Modal */}
+      <BackupModal
+        isOpen={isBackupOpen}
+        prefs={{ age, lifespan, lifespanMode, customLifespan }}
+        journalData={journalData}
+        onClose={() => setIsBackupOpen(false)}
+        onRestoreBackup={handleRestoreBackup}
+      />
+
+      {/* Quiet Completion Toast */}
+      {toastMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 animate-panel-reveal bg-zinc-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg"
+        >
+          {toastMsg}
+        </div>
+      )}
+    </div>
+  );
+}
