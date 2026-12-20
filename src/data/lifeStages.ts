@@ -14,6 +14,7 @@ export interface LifeStage {
 
 export type LifespanMode = '60' | '80' | 'custom';
 export type StageTemporalStatus = 'past' | 'present' | 'future';
+
 export type MoodId =
   | 'grateful'
   | 'proud'
@@ -41,7 +42,35 @@ export function getMoodOption(moodId: MoodId): MoodOption {
   return MOOD_OPTIONS.find((m) => m.id === moodId) ?? MOOD_OPTIONS[0];
 }
 
+export type PlanTagId =
+  | 'career'
+  | 'finance'
+  | 'family'
+  | 'health'
+  | 'experience'
+  | 'meaning';
+
+export interface PlanTagOption {
+  id: PlanTagId;
+  label: string;
+  color: string;
+}
+
+export const PLAN_TAG_OPTIONS: PlanTagOption[] = [
+  { id: 'career', label: 'Sự nghiệp', color: '#0284C7' },
+  { id: 'finance', label: 'Tài chính', color: '#D97706' },
+  { id: 'family', label: 'Gia đình', color: '#E16B5A' },
+  { id: 'health', label: 'Sức khỏe', color: '#059669' },
+  { id: 'experience', label: 'Trải nghiệm', color: '#7C3AED' },
+  { id: 'meaning', label: 'Ý nghĩa sống', color: '#4F46E5' },
+];
+
+export function getPlanTagOption(tagId?: PlanTagId): PlanTagOption {
+  return PLAN_TAG_OPTIONS.find((t) => t.id === tagId) ?? PLAN_TAG_OPTIONS[0];
+}
+
 export const REAL_SECONDS_PER_YEAR = 365.2425 * 86400;
+export const REAL_MS_PER_YEAR = REAL_SECONDS_PER_YEAR * 1000;
 
 export const LIFE_STAGES: LifeStage[] = [
   {
@@ -211,7 +240,9 @@ export function getStageTemporalStatus(
   currentAge: number,
   lifespan: number
 ): StageTemporalStatus {
-  const currentStage = getStageByHour((Math.max(0, Math.min(lifespan, currentAge)) / lifespan) * 24);
+  const currentStage = getStageByHour(
+    (Math.max(0, Math.min(lifespan, currentAge)) / lifespan) * 24
+  );
   if (stage.id < currentStage.id) return 'past';
   if (stage.id === currentStage.id) return 'present';
   return 'future';
@@ -221,6 +252,112 @@ export function getTemporalStatusLabel(status: StageTemporalStatus): string {
   if (status === 'past') return 'Đã qua';
   if (status === 'present') return 'Đang sống';
   return 'Tương lai';
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bi-directional Life-Clock (HH:MM) <-> Age <-> Real-World Date Conversions  */
+/* -------------------------------------------------------------------------- */
+
+export function toLocalIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function parseLocalIsoDate(isoDate: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const date = new Date(year, month, day, 12, 0, 0, 0);
+  if (Number.isNaN(date.getTime())) return null;
+  return date;
+}
+
+export function formatIsoDateVi(isoDate: string): string {
+  const parsed = parseLocalIsoDate(isoDate);
+  if (!parsed) return isoDate;
+  const day = String(parsed.getDate()).padStart(2, '0');
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const year = parsed.getFullYear();
+  return `${day}/${month}/${year}`;
+}
+
+export function getTodayIsoDate(): string {
+  return toLocalIsoDate(new Date());
+}
+
+export function ageToClockMinutes(age: number, lifespan: number): number {
+  const safeLifespan = Math.max(40, Math.min(120, lifespan));
+  const clampedAge = Math.max(0, Math.min(safeLifespan, age));
+  return Math.round((clampedAge / safeLifespan) * 1440);
+}
+
+export function clockMinutesToAge(clockMinutes: number, lifespan: number): number {
+  const safeLifespan = Math.max(40, Math.min(120, lifespan));
+  const clampedMinutes = Math.max(0, Math.min(1440, clockMinutes));
+  return Math.round(((clampedMinutes / 1440) * safeLifespan) * 10) / 10;
+}
+
+export function splitClockMinutes(clockMinutes: number): {
+  hour: number;
+  minute: number;
+} {
+  const clamped = Math.max(0, Math.min(1440, Math.round(clockMinutes)));
+  if (clamped >= 1440) return { hour: 24, minute: 0 };
+  return {
+    hour: Math.floor(clamped / 60),
+    minute: clamped % 60,
+  };
+}
+
+export function formatClockMinutesHHMM(clockMinutes: number): string {
+  const { hour, minute } = splitClockMinutes(clockMinutes);
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+export function ageToRealIsoDate(
+  targetAge: number,
+  currentAge: number,
+  referenceDate: Date = new Date()
+): string {
+  const noonRef = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate(),
+    12,
+    0,
+    0,
+    0
+  );
+  const deltaYears = targetAge - currentAge;
+  const result = new Date(noonRef.getTime() + deltaYears * REAL_MS_PER_YEAR);
+  return toLocalIsoDate(result);
+}
+
+export function realIsoDateToAge(
+  isoDate: string,
+  currentAge: number,
+  lifespan: number,
+  referenceDate: Date = new Date()
+): number | null {
+  const target = parseLocalIsoDate(isoDate);
+  if (!target) return null;
+  const noonRef = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate(),
+    12,
+    0,
+    0,
+    0
+  );
+  const deltaYears = (target.getTime() - noonRef.getTime()) / REAL_MS_PER_YEAR;
+  const rawAge = currentAge + deltaYears;
+  const clamped = Math.max(0, Math.min(lifespan, rawAge));
+  return Math.round(clamped * 10) / 10;
 }
 
 export interface ClockMetrics {

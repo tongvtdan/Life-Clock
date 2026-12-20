@@ -2,17 +2,26 @@ import {
   LIFE_STAGES,
   LifespanMode,
   MoodId,
+  PlanTagId,
+  ageToClockMinutes,
+  ageToRealIsoDate,
+  formatClockMinutesHHMM,
+  formatIsoDateVi,
   formatViNumber,
   getMoodOption,
+  getPlanTagOption,
   getStageAgeBounds,
   getStageTemporalStatus,
   getTemporalStatusLabel,
+  getTodayIsoDate,
 } from './lifeStages';
 
 export interface JournalEntry {
   id: string;
   stageId: number;
   ageMilestone: number;
+  eventDate?: string; // YYYY-MM-DD real-world calendar date
+  clockMinutes?: number; // 0..1440 on the 24-hour life clock
   mood: MoodId;
   promptUsed?: string;
   content: string;
@@ -24,9 +33,14 @@ export interface PlanItem {
   id: string;
   stageId: number;
   text: string;
+  tag?: PlanTagId;
+  promptUsed?: string;
   targetAge?: number;
+  targetDate?: string; // YYYY-MM-DD real-world calendar date
+  clockMinutes?: number; // 0..1440 on the 24-hour life clock
   completed: boolean;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface SavedPrefs {
@@ -151,6 +165,25 @@ const VALID_MOODS: MoodId[] = [
   'growth',
 ];
 
+const VALID_PLAN_TAGS: PlanTagId[] = [
+  'career',
+  'finance',
+  'family',
+  'health',
+  'experience',
+  'meaning',
+];
+
+function sanitizeIsoDate(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  return /^\d{4}-\d{2}-\d{2}$/.test(val.trim()) ? val.trim() : undefined;
+}
+
+function sanitizeClockMinutes(val: unknown): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+  return Math.max(0, Math.min(1440, Math.round(val)));
+}
+
 export function parseBackupJson(rawText: string): {
   prefs?: SavedPrefs;
   journal: LifeJournalData;
@@ -198,6 +231,8 @@ export function parseBackupJson(rawText: string): {
             ageMilestone: Number.isFinite(ageMilestone)
               ? Math.max(0, Math.min(120, ageMilestone))
               : 0,
+            eventDate: sanitizeIsoDate(item.eventDate),
+            clockMinutes: sanitizeClockMinutes(item.clockMinutes),
             mood: safeMood,
             promptUsed:
               typeof item.promptUsed === 'string' && item.promptUsed.trim()
@@ -227,20 +262,30 @@ export function parseBackupJson(rawText: string): {
             item.targetAge !== undefined && item.targetAge !== null
               ? Number(item.targetAge)
               : undefined;
+          const tagRaw = String(item.tag ?? '') as PlanTagId;
+          const safeTag: PlanTagId | undefined = VALID_PLAN_TAGS.includes(tagRaw)
+            ? tagRaw
+            : undefined;
           const text = String(item.text ?? '').trim();
+          const now = new Date().toISOString();
           return {
             id: typeof item.id === 'string' && item.id ? item.id : createId(),
             stageId: safeStageId,
             text,
+            tag: safeTag,
+            promptUsed:
+              typeof item.promptUsed === 'string' && item.promptUsed.trim()
+                ? item.promptUsed.trim()
+                : undefined,
             targetAge:
               targetAgeNum !== undefined && Number.isFinite(targetAgeNum)
                 ? Math.max(0, Math.min(120, targetAgeNum))
                 : undefined,
+            targetDate: sanitizeIsoDate(item.targetDate),
+            clockMinutes: sanitizeClockMinutes(item.clockMinutes),
             completed: Boolean(item.completed),
-            createdAt:
-              typeof item.createdAt === 'string'
-                ? item.createdAt
-                : new Date().toISOString(),
+            createdAt: typeof item.createdAt === 'string' ? item.createdAt : now,
+            updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : now,
           };
         })
         .filter((plan) => plan.text.length > 0)
@@ -294,6 +339,48 @@ export function parseBackupJson(rawText: string): {
   };
 }
 
+export function resolveEntryDisplayTime(
+  entry: JournalEntry,
+  currentAge: number,
+  lifespan: number
+) {
+  const clockMinutes =
+    entry.clockMinutes !== undefined
+      ? entry.clockMinutes
+      : ageToClockMinutes(entry.ageMilestone, lifespan);
+  const eventDate =
+    entry.eventDate ?? ageToRealIsoDate(entry.ageMilestone, currentAge);
+  return {
+    clockHHMM: formatClockMinutesHHMM(clockMinutes),
+    dateVi: formatIsoDateVi(eventDate),
+    eventDate,
+    clockMinutes,
+  };
+}
+
+export function resolvePlanDisplayTime(
+  plan: PlanItem,
+  currentAge: number,
+  lifespan: number
+) {
+  const ageVal = plan.targetAge ?? currentAge;
+  const clockMinutes =
+    plan.clockMinutes !== undefined
+      ? plan.clockMinutes
+      : ageToClockMinutes(ageVal, lifespan);
+  const targetDate =
+    plan.targetDate ??
+    (plan.targetAge !== undefined
+      ? ageToRealIsoDate(plan.targetAge, currentAge)
+      : getTodayIsoDate());
+  return {
+    clockHHMM: formatClockMinutesHHMM(clockMinutes),
+    dateVi: formatIsoDateVi(targetDate),
+    targetDate,
+    clockMinutes,
+  };
+}
+
 export function exportJournalToMarkdown(
   prefs: SavedPrefs,
   journal: LifeJournalData
@@ -321,7 +408,9 @@ export function exportJournalToMarkdown(
     const stageEntries = journal.entries
       .filter((e) => e.stageId === stage.id)
       .sort((a, b) => a.ageMilestone - b.ageMilestone);
-    const stagePlans = journal.plans.filter((p) => p.stageId === stage.id);
+    const stagePlans = journal.plans
+      .filter((p) => p.stageId === stage.id)
+      .sort((a, b) => (a.targetAge ?? 0) - (b.targetAge ?? 0));
     const vision = (journal.stageVisions[stage.id] ?? '').trim();
 
     if (stageEntries.length === 0 && stagePlans.length === 0 && !vision) {
@@ -338,7 +427,10 @@ export function exportJournalToMarkdown(
       lines.push('');
       stageEntries.forEach((entry) => {
         const mood = getMoodOption(entry.mood);
-        lines.push(`- **${formatViNumber(entry.ageMilestone, 1)} tuổi** · *${mood.label}*`);
+        const timeInfo = resolveEntryDisplayTime(entry, prefs.age, prefs.lifespan);
+        lines.push(
+          `- **${timeInfo.clockHHMM}** · ${timeInfo.dateVi} (${formatViNumber(entry.ageMilestone, 1)} tuổi) · *${mood.label}*`
+        );
         if (entry.promptUsed) {
           lines.push(`  > ${entry.promptUsed}`);
         }
@@ -352,13 +444,21 @@ export function exportJournalToMarkdown(
       lines.push('');
       stagePlans.forEach((plan) => {
         const check = plan.completed ? 'x' : ' ';
-        const ageNote =
+        const tag = getPlanTagOption(plan.tag);
+        const timeInfo = resolvePlanDisplayTime(plan, prefs.age, prefs.lifespan);
+        const ageLabel =
           plan.targetAge !== undefined
-            ? ` *(mục tiêu ${formatViNumber(plan.targetAge, 1)} tuổi)*`
+            ? ` (${formatViNumber(plan.targetAge, 1)} tuổi)`
             : '';
-        lines.push(`- [${check}] ${plan.text}${ageNote}`);
+        lines.push(
+          `- [${check}] **${timeInfo.clockHHMM}** · ${timeInfo.dateVi}${ageLabel} · *${tag.label}*`
+        );
+        if (plan.promptUsed) {
+          lines.push(`  > ${plan.promptUsed}`);
+        }
+        lines.push(`  ${plan.text.replace(/\n/g, '\n  ')}`);
+        lines.push('');
       });
-      lines.push('');
     }
 
     if (vision) {

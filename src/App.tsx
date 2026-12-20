@@ -19,6 +19,7 @@ import {
   LIFE_STAGES,
   LifespanMode,
   MoodId,
+  PlanTagId,
   REAL_SECONDS_PER_YEAR,
   computeClockMetrics,
 } from './data/lifeStages';
@@ -221,6 +222,8 @@ export default function App() {
     (payload: {
       stageId: number;
       ageMilestone: number;
+      eventDate: string;
+      clockMinutes: number;
       mood: MoodId;
       promptUsed?: string;
       content: string;
@@ -234,6 +237,8 @@ export default function App() {
             id: createId(),
             stageId: payload.stageId,
             ageMilestone: payload.ageMilestone,
+            eventDate: payload.eventDate,
+            clockMinutes: payload.clockMinutes,
             mood: payload.mood,
             promptUsed: payload.promptUsed,
             content: payload.content,
@@ -252,6 +257,8 @@ export default function App() {
       id: string,
       payload: {
         ageMilestone: number;
+        eventDate: string;
+        clockMinutes: number;
         mood: MoodId;
         promptUsed?: string;
         content: string;
@@ -265,6 +272,8 @@ export default function App() {
             ? {
                 ...entry,
                 ageMilestone: payload.ageMilestone,
+                eventDate: payload.eventDate,
+                clockMinutes: payload.clockMinutes,
                 mood: payload.mood,
                 promptUsed: payload.promptUsed,
                 content: payload.content,
@@ -290,7 +299,16 @@ export default function App() {
   );
 
   const handleAddPlan = useCallback(
-    (payload: { stageId: number; text: string; targetAge?: number }) => {
+    (payload: {
+      stageId: number;
+      text: string;
+      tag: PlanTagId;
+      promptUsed?: string;
+      targetAge: number;
+      targetDate: string;
+      clockMinutes: number;
+    }) => {
+      const now = new Date().toISOString();
       setJournalData((prev) => ({
         ...prev,
         plans: [
@@ -299,13 +317,53 @@ export default function App() {
             id: createId(),
             stageId: payload.stageId,
             text: payload.text,
+            tag: payload.tag,
+            promptUsed: payload.promptUsed,
             targetAge: payload.targetAge,
+            targetDate: payload.targetDate,
+            clockMinutes: payload.clockMinutes,
             completed: false,
-            createdAt: new Date().toISOString(),
+            createdAt: now,
+            updatedAt: now,
           },
         ],
       }));
       showToast('Đã thêm mục tiêu mới.');
+    },
+    [showToast]
+  );
+
+  const handleUpdatePlan = useCallback(
+    (
+      id: string,
+      payload: {
+        text: string;
+        tag: PlanTagId;
+        promptUsed?: string;
+        targetAge: number;
+        targetDate: string;
+        clockMinutes: number;
+      }
+    ) => {
+      const now = new Date().toISOString();
+      setJournalData((prev) => ({
+        ...prev,
+        plans: prev.plans.map((plan) =>
+          plan.id === id
+            ? {
+                ...plan,
+                text: payload.text,
+                tag: payload.tag,
+                promptUsed: payload.promptUsed,
+                targetAge: payload.targetAge,
+                targetDate: payload.targetDate,
+                clockMinutes: payload.clockMinutes,
+                updatedAt: now,
+              }
+            : plan
+        ),
+      }));
+      showToast('Đã cập nhật mục tiêu.');
     },
     [showToast]
   );
@@ -433,6 +491,7 @@ export default function App() {
                 onUpdateEntry={handleUpdateEntry}
                 onDeleteEntry={handleDeleteEntry}
                 onAddPlan={handleAddPlan}
+                onUpdatePlan={handleUpdatePlan}
                 onTogglePlan={handleTogglePlan}
                 onDeletePlan={handleDeletePlan}
                 onChangeVision={handleChangeVision}
@@ -452,6 +511,8 @@ export default function App() {
 
         {activeView === 'journal' && (
           <LifeJournalView
+            currentAge={metrics.clampedAge}
+            lifespan={lifespan}
             journalData={journalData}
             onInspectStageOnClock={handleInspectStageOnClock}
             onTogglePlan={handleTogglePlan}
