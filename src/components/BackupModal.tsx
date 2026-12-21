@@ -2,22 +2,21 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, FileText, Upload, X } from 'lucide-react';
 import {
   LifeJournalData,
+  ParsedBackup,
   SavedPrefs,
   exportBackupJson,
   exportJournalToMarkdown,
   parseBackupJson,
   triggerTextDownload,
 } from '../data/journalStore';
+import { getTodayIsoDate } from '../data/lifeStages';
 
 interface BackupModalProps {
   isOpen: boolean;
   prefs: SavedPrefs;
   journalData: LifeJournalData;
   onClose: () => void;
-  onRestoreBackup: (restored: {
-    prefs?: SavedPrefs;
-    journal: LifeJournalData;
-  }) => void;
+  onRestoreBackup: (restored: ParsedBackup) => void;
 }
 
 export const BackupModal: React.FC<BackupModalProps> = ({
@@ -33,17 +32,51 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     message: string;
   } | null>(null);
 
+  const [pendingRestore, setPendingRestore] = useState<ParsedBackup | null>(null);
+
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!isOpen) {
       setFeedback(null);
+      setPendingRestore(null);
       return;
     }
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    dialogRef.current?.focus();
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !dialogRef.current) return;
+      // Simple focus trap
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => !el.classList.contains('hidden'));
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === dialogRef.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      previouslyFocused?.focus?.();
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -51,7 +84,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     (v) => v.trim().length > 0
   ).length;
 
-  const dateSlug = new Date().toISOString().slice(0, 10);
+  const dateSlug = getTodayIsoDate(); // local date, not UTC
 
   const handleDownloadMarkdown = () => {
     const md = exportJournalToMarkdown(prefs, journalData);
@@ -86,12 +119,9 @@ export const BackupModal: React.FC<BackupModalProps> = ({
 
     try {
       const text = await file.text();
-      const restored = parseBackupJson(text);
-      onRestoreBackup(restored);
-      setFeedback({
-        type: 'success',
-        message: `Đã khôi phục thành công ${restored.journal.entries.length} kỷ niệm và ${restored.journal.plans.length} mục tiêu.`,
-      });
+      // Never overwrite silently: stage the parsed backup and ask for confirmation first.
+      setPendingRestore(parseBackupJson(text));
+      setFeedback(null);
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -103,6 +133,16 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     }
   };
 
+  const handleConfirmRestore = () => {
+    if (!pendingRestore) return;
+    onRestoreBackup(pendingRestore);
+    setFeedback({
+      type: 'success',
+      message: `Đã khôi phục thành công ${pendingRestore.journal.entries.length} kỷ niệm và ${pendingRestore.journal.plans.length} mục tiêu.`,
+    });
+    setPendingRestore(null);
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/35 backdrop-blur-xs"
@@ -112,7 +152,9 @@ export const BackupModal: React.FC<BackupModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="animate-panel-reveal w-full max-w-lg bg-white rounded-3xl border border-stone-200 p-6 sm:p-7 shadow-xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="outline-none animate-panel-reveal w-full max-w-lg bg-white rounded-3xl border border-stone-200 p-6 sm:p-7 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 pb-5 border-b border-stone-100">
@@ -221,6 +263,40 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             className="hidden"
           />
         </div>
+
+        {pendingRestore && (
+          <div
+            role="alertdialog"
+            aria-labelledby="restoreConfirmTitle"
+            className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3"
+          >
+            <p id="restoreConfirmTitle" className="text-sm font-semibold text-zinc-900">
+              Ghi đè dữ liệu hiện tại?
+            </p>
+            <p className="text-xs text-zinc-700 leading-relaxed tabular-nums">
+              Tệp sao lưu có {pendingRestore.journal.entries.length} kỷ niệm và{' '}
+              {pendingRestore.journal.plans.length} mục tiêu. Dữ liệu hiện có (
+              {journalData.entries.length} kỷ niệm, {journalData.plans.length} mục tiêu) sẽ bị thay thế
+              và không thể hoàn tác. Hãy tải sao lưu JSON hiện tại trước nếu cần.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleConfirmRestore}
+                className="px-3.5 py-2 rounded-xl text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 cursor-pointer"
+              >
+                Ghi đè & khôi phục
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingRestore(null)}
+                className="px-3.5 py-2 rounded-xl text-xs font-medium bg-white border border-stone-200 text-zinc-700 hover:border-stone-300 cursor-pointer"
+              >
+                Hủy
+              </button>
+            </div>
+          </div>
+        )}
 
         {feedback && (
           <div

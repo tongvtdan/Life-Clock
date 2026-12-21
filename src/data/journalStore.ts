@@ -57,7 +57,7 @@ export interface LifeJournalData {
 }
 
 const PREFS_STORAGE_KEY = 'life-clock-24h-prefs-v1';
-const JOURNAL_STORAGE_KEY = 'life-clock-24h-journal-v1';
+export const JOURNAL_STORAGE_KEY = 'life-clock-24h-journal-v1';
 
 export function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -109,33 +109,24 @@ export function savePrefs(prefs: SavedPrefs): void {
 }
 
 export function loadJournalData(): LifeJournalData {
-  const empty: LifeJournalData = {
-    entries: [],
-    plans: [],
-    stageVisions: {},
-  };
+  const empty: LifeJournalData = { entries: [], plans: [], stageVisions: {} };
   try {
     const raw = window.localStorage.getItem(JOURNAL_STORAGE_KEY);
     if (!raw) return empty;
-    const parsed = JSON.parse(raw) as Partial<LifeJournalData>;
-    return {
-      entries: Array.isArray(parsed.entries) ? parsed.entries : [],
-      plans: Array.isArray(parsed.plans) ? parsed.plans : [],
-      stageVisions:
-        parsed.stageVisions && typeof parsed.stageVisions === 'object'
-          ? parsed.stageVisions
-          : {},
-    };
+    // Same sanitiser as backup import, so corrupt/hand-edited storage can't crash rendering.
+    return parseBackupJson(raw).journal;
   } catch {
     return empty;
   }
 }
 
-export function saveJournalData(data: LifeJournalData): void {
+/** Returns false when the browser refused the write (quota, private mode...). */
+export function saveJournalData(data: LifeJournalData): boolean {
   try {
     window.localStorage.setItem(JOURNAL_STORAGE_KEY, JSON.stringify(data));
+    return true;
   } catch {
-    // Ignore storage restrictions
+    return false;
   }
 }
 
@@ -184,10 +175,12 @@ function sanitizeClockMinutes(val: unknown): number | undefined {
   return Math.max(0, Math.min(1440, Math.round(val)));
 }
 
-export function parseBackupJson(rawText: string): {
+export interface ParsedBackup {
   prefs?: SavedPrefs;
   journal: LifeJournalData;
-} {
+}
+
+export function parseBackupJson(rawText: string): ParsedBackup {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
@@ -329,11 +322,18 @@ export function parseBackupJson(rawText: string): {
     parsedPrefs = { age, lifespan, lifespanMode, customLifespan };
   }
 
+  const seenIds = new Set<string>();
+  const uniqueId = <T extends { id: string }>(item: T): T => {
+    if (seenIds.has(item.id)) item = { ...item, id: createId() };
+    seenIds.add(item.id);
+    return item;
+  };
+
   return {
     prefs: parsedPrefs,
     journal: {
-      entries: sanitizedEntries,
-      plans: sanitizedPlans,
+      entries: sanitizedEntries.map(uniqueId),
+      plans: sanitizedPlans.map(uniqueId),
       stageVisions: sanitizedVisions,
     },
   };
@@ -344,10 +344,8 @@ export function resolveEntryDisplayTime(
   currentAge: number,
   lifespan: number
 ) {
-  const clockMinutes =
-    entry.clockMinutes !== undefined
-      ? entry.clockMinutes
-      : ageToClockMinutes(entry.ageMilestone, lifespan);
+  // Age is the source of truth: derive the clock time so it stays correct when the lifespan changes.
+  const clockMinutes = ageToClockMinutes(entry.ageMilestone, lifespan);
   const eventDate =
     entry.eventDate ?? ageToRealIsoDate(entry.ageMilestone, currentAge);
   return {
@@ -364,10 +362,7 @@ export function resolvePlanDisplayTime(
   lifespan: number
 ) {
   const ageVal = plan.targetAge ?? currentAge;
-  const clockMinutes =
-    plan.clockMinutes !== undefined
-      ? plan.clockMinutes
-      : ageToClockMinutes(ageVal, lifespan);
+  const clockMinutes = ageToClockMinutes(ageVal, lifespan);
   const targetDate =
     plan.targetDate ??
     (plan.targetAge !== undefined
@@ -379,6 +374,21 @@ export function resolvePlanDisplayTime(
     targetDate,
     clockMinutes,
   };
+}
+
+/** Keep user text from being parsed as headings / rules in the exported Markdown. */
+function escapeMarkdownBlock(text: string): string {
+  return text
+    .replace(/^(\s*)(#{1,6}(?:\s|$))/gm, '$1\\$2')
+    .replace(/^(\s*)([-*_]{3,}\s*)$/gm, '$1\\$2');
+}
+
+function indentMarkdown(text: string, spaces = 2): string {
+  const pad = ' '.repeat(spaces);
+  return escapeMarkdownBlock(text)
+    .split('\n')
+    .map((line) => (line.trim() ? pad + line : ''))
+    .join('\n');
 }
 
 export function exportJournalToMarkdown(
@@ -434,7 +444,7 @@ export function exportJournalToMarkdown(
         if (entry.promptUsed) {
           lines.push(`  > ${entry.promptUsed}`);
         }
-        lines.push(`  ${entry.content.replace(/\n/g, '\n  ')}`);
+        lines.push(indentMarkdown(entry.content));
         lines.push('');
       });
     }
@@ -456,7 +466,7 @@ export function exportJournalToMarkdown(
         if (plan.promptUsed) {
           lines.push(`  > ${plan.promptUsed}`);
         }
-        lines.push(`  ${plan.text.replace(/\n/g, '\n  ')}`);
+        lines.push(indentMarkdown(plan.text));
         lines.push('');
       });
     }
@@ -464,7 +474,7 @@ export function exportJournalToMarkdown(
     if (vision) {
       lines.push('### Ghi chú tầm nhìn');
       lines.push('');
-      lines.push(vision);
+      lines.push(escapeMarkdownBlock(vision));
       lines.push('');
     }
 
