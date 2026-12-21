@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, SlidersHorizontal } from 'lucide-react';
 import {
   ClockMetrics,
@@ -8,6 +8,7 @@ import {
   getStageTemporalStatus,
   getTemporalStatusLabel,
 } from '../data/lifeStages';
+import { RealTimeSubdial } from './RealTimeSubdial';
 
 interface HeroLifeClockProps {
   metrics: ClockMetrics;
@@ -29,6 +30,15 @@ const CENTER = VIEW_SIZE / 2; // 220
 const MAIN_ARC_RADIUS = 158;
 const OUTER_HALO_RADIUS = 179;
 const INDICATOR_DOT_RADIUS = 188;
+
+const WEEKDAYS_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+
+function formatTodayVi(date: Date): string {
+  const wd = WEEKDAYS_VI[date.getDay()];
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  return `${wd}, ${dd}/${mm}/${date.getFullYear()}`;
+}
 
 function polarToCartesian(
   cx: number,
@@ -76,7 +86,20 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
   const [hoveredStageId, setHoveredStageId] = useState<number | null>(null);
   const [isDraggingHand, setIsDraggingHand] = useState(false);
 
-  const ticks = useMemo(() => {
+  const [todayLabel, setTodayLabel] = useState<string>(() =>
+    formatTodayVi(new Date())
+  );
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const next = formatTodayVi(new Date());
+      setTodayLabel((prev) => (prev === next ? prev : next));
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Unified 24-hour + half-hour horological dial ticks (48 ticks around the 24h dial)
+  const dialTicks24h = useMemo(() => {
     const items: Array<{
       index: number;
       x1: number;
@@ -91,8 +114,8 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
       const isHalfHour = i % 2 === 1;
       const hourIndex = i / 2;
       const isMajor = !isHalfHour && hourIndex % 6 === 0;
-      const angleDeg = i * 7.5;
-      const innerR = isMajor ? 127 : isHalfHour ? 134 : 131;
+      const angleDeg = i * 7.5; // 360 / 48
+      const innerR = isMajor ? 126 : isHalfHour ? 134 : 130.5;
       const outerR = 138;
       const p1 = polarToCartesian(CENTER, CENTER, innerR, angleDeg);
       const p2 = polarToCartesian(CENTER, CENTER, outerR, angleDeg);
@@ -122,7 +145,7 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
     if (angleDeg < 0) angleDeg += 360;
 
     const ratio = Math.max(0, Math.min(1, angleDeg / 360));
-    return Math.round(ratio * lifespan * 10) / 10;
+    return Math.round(ratio * lifespan * 100) / 100;
   };
 
   const handleKnobPointerDown = (e: React.PointerEvent<SVGCircleElement>) => {
@@ -151,7 +174,8 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
     onScrubEnd();
   };
 
-  const rotationDeg = metrics.ratio * 360;
+  const lifeHourRotationDeg = metrics.ratio * 360;
+  const lifeSecondsWhole = String(Math.floor(metrics.secondsFloat)).padStart(2, '0');
   const noAnim = disableTransitions || isLive || isDraggingHand;
 
   const previewStage =
@@ -170,8 +194,8 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
 
   return (
     <div className="flex flex-col items-center w-full">
-      {/* Main Interactive Horological SVG */}
-      <div className="relative w-full max-w-[400px] sm:max-w-[450px] aspect-square flex items-center justify-center">
+      {/* Single-Hand 24-Hour Life Clock + 06 Digital Aperture + Embedded Real-Time Subdial */}
+      <div className="relative w-full max-w-[400px] sm:max-w-[460px] aspect-square flex items-center justify-center">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`}
@@ -214,12 +238,12 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
             filter="url(#dialElevation)"
           />
 
-          {/* Subtle Inner Dial Surface */}
+          {/* Main Ivory-White 24-Hour Dial */}
           <circle
             cx={CENTER}
             cy={CENTER}
             r="142"
-            fill="#FAF9F6"
+            fill="#FFFFFF"
             stroke="#ECEAE4"
             strokeWidth="1"
           />
@@ -263,10 +287,9 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
                 midDeg
               );
 
-              // For the present stage, split elapsed vs remaining subtly
               const clampedHandDeg = Math.max(
                 startDeg,
-                Math.min(endDeg, rotationDeg)
+                Math.min(endDeg, lifeHourRotationDeg)
               );
               const hasElapsedPart =
                 status === 'present' && clampedHandDeg - startDeg > 0.6;
@@ -315,7 +338,6 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
                   onMouseLeave={() => setHoveredStageId(null)}
                   className="cursor-pointer focus:outline-none"
                 >
-                  {/* Generous invisible hit area for effortless touch/click */}
                   <path
                     d={fullPath}
                     fill="none"
@@ -323,7 +345,6 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
                     strokeWidth={36}
                   />
 
-                  {/* Main Colored Stage Arc */}
                   <path
                     d={fullPath}
                     fill="none"
@@ -334,7 +355,6 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
                     className="transition-all duration-200"
                   />
 
-                  {/* Present Stage Elapsed Sub-Arc */}
                   {status === 'present' && hasElapsedPart && (
                     <path
                       d={elapsedPath}
@@ -347,7 +367,6 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
                     />
                   )}
 
-                  {/* Selected / Hovered Outer Halo Arc */}
                   {(isSelected || isHovered) && (
                     <path
                       d={haloPath}
@@ -359,7 +378,6 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
                     />
                   )}
 
-                  {/* Quiet Saved-Content Indicator on Outer Rim */}
                   {hasContent && (
                     <circle
                       cx={dotPos.x}
@@ -374,9 +392,9 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
             })}
           </g>
 
-          {/* 24-Hour & Half-Hour Precision Ticks */}
+          {/* Unified 24-Hour & Half-Hour Precision Ticks */}
           <g className="pointer-events-none">
-            {ticks.map((tick) => (
+            {dialTicks24h.map((tick) => (
               <line
                 key={tick.index}
                 x1={tick.x1.toFixed(2)}
@@ -385,80 +403,130 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
                 y2={tick.y2.toFixed(2)}
                 stroke={
                   tick.isMajor
-                    ? '#71717A'
+                    ? '#52525B'
                     : tick.isHalfHour
                     ? '#E4E4E7'
-                    : '#D4D4D8'
+                    : '#A1A1AA'
                 }
-                strokeWidth={tick.isMajor ? 1.8 : tick.isHalfHour ? 1 : 1.2}
+                strokeWidth={tick.isMajor ? 1.8 : tick.isHalfHour ? 0.9 : 1.25}
                 strokeLinecap="round"
               />
             ))}
           </g>
 
-          {/* Cardinal Hour Numerals */}
+          {/* Clean Cardinal 24h Numerals (00, 06, 12, 18) */}
           <g className="pointer-events-none">
             <text
               x={CENTER}
-              y="112"
+              y="107"
               textAnchor="middle"
-              className="fill-zinc-500 text-[11px] font-medium font-mono tabular-nums"
+              className="fill-zinc-500 text-[11px] font-semibold font-mono tabular-nums"
             >
-              00:00
+              00
             </text>
             <text
-              x="325"
+              x="335"
               y={CENTER + 4}
               textAnchor="middle"
-              className="fill-zinc-500 text-[11px] font-medium font-mono tabular-nums"
+              className="fill-zinc-500 text-[11px] font-semibold font-mono tabular-nums"
             >
-              06:00
+              06
             </text>
             <text
               x={CENTER}
-              y="335"
+              y="339"
               textAnchor="middle"
-              className="fill-zinc-500 text-[11px] font-medium font-mono tabular-nums"
+              className="fill-zinc-500 text-[11px] font-semibold font-mono tabular-nums"
             >
-              12:00
+              12
             </text>
             <text
-              x="115"
+              x="105"
               y={CENTER + 4}
               textAnchor="middle"
-              className="fill-zinc-500 text-[11px] font-medium font-mono tabular-nums"
+              className="fill-zinc-500 text-[11px] font-semibold font-mono tabular-nums"
             >
-              18:00
+              18
             </text>
           </g>
 
-          {/* Center Clean White Disc */}
-          <circle
-            cx={CENTER}
-            cy={CENTER}
-            r="92"
-            fill="#FFFFFF"
-            stroke="#F0EEE9"
-            strokeWidth="1"
-            className="pointer-events-none"
-          />
+          {/* 12 O'Clock Dial Signature: Active Life Stage & Age */}
+          <g className="pointer-events-none">
+            <text
+              x={CENTER}
+              y="148"
+              textAnchor="middle"
+              fill={metrics.stage.accent}
+              className="text-[11.5px] font-semibold"
+            >
+              {metrics.stage.shortLabel}
+            </text>
+            <text
+              x={CENTER}
+              y="163"
+              textAnchor="middle"
+              className="fill-zinc-500 text-[10px] font-medium tabular-nums"
+            >
+              {formatViNumber(metrics.clampedAge, 1)} tuổi / {lifespan} năm
+            </text>
+          </g>
 
-          {/* Current Age Horological Hand & Draggable Pointer Knob */}
+          {/* 6 O'Clock Embedded Real-Time Chronograph Subdial */}
+          <RealTimeSubdial cx={CENTER} cy={279} radius={37} />
+
+          {/* 3 O'Clock (at 06 position) Classic Watchmaker Digital Life-Clock Aperture */}
+          <g className="pointer-events-none">
+            <rect
+              x="242"
+              y="205"
+              width="78"
+              height="30"
+              rx="7"
+              fill="#FAF9F6"
+              stroke="#E4E1DA"
+              strokeWidth="1"
+            />
+            <text
+              x="281"
+              y="224.5"
+              textAnchor="middle"
+              className="font-mono text-[13.5px] font-semibold tabular-nums"
+            >
+              <tspan fill="#18181B">{metrics.digitalHHMM}</tspan>
+              {isLive && (
+                <tspan fill={metrics.stage.accent} className="text-[11px]">
+                  :{lifeSecondsWhole}
+                </tspan>
+              )}
+            </text>
+            {isLive && (
+              <text
+                x="281"
+                y="246"
+                textAnchor="middle"
+                className="fill-zinc-400 font-mono text-[8.5px] font-medium tabular-nums"
+              >
+                .{metrics.liveSecondsFormatted.split('.')[1] ?? '0000'}s
+              </text>
+            )}
+          </g>
+
+          {/* Single Full-Length 24-Hour Life Clock Hand + Draggable Age Bead */}
           <g
             className={noAnim ? 'no-transition' : 'smooth-hand'}
             style={{
               transformOrigin: `${CENTER}px ${CENTER}px`,
-              transform: `rotate(${rotationDeg}deg)`,
+              transform: `rotate(${lifeHourRotationDeg}deg)`,
             }}
           >
+            {/* Full-length life hand reaching from center to the 24h stage ring */}
             <line
               x1={CENTER}
-              y1={CENTER - 92}
+              y1={CENTER + 18}
               x2={CENTER}
-              y2={CENTER - MAIN_ARC_RADIUS + 11}
+              y2={CENTER - MAIN_ARC_RADIUS}
               stroke="#18181B"
-              strokeWidth="2"
-              strokeOpacity="0.65"
+              strokeWidth="2.8"
               strokeLinecap="round"
               className="pointer-events-none"
             />
@@ -475,37 +543,29 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
                 isDraggingHand ? 'cursor-grabbing' : 'cursor-grab'
               }`}
             >
-              <title>Kéo kim để điều chỉnh tuổi của bạn</title>
+              <title>Kéo đầu kim trên vòng 24 giờ để điều chỉnh tuổi của bạn</title>
             </circle>
           </g>
+
+          {/* Center Mechanical Pivot Jewel */}
+          <circle
+            cx={CENTER}
+            cy={CENTER}
+            r="5"
+            fill="#18181B"
+            className="pointer-events-none"
+          />
+          <circle
+            cx={CENTER}
+            cy={CENTER}
+            r="2"
+            fill="#FFFFFF"
+            className="pointer-events-none"
+          />
         </svg>
-
-        {/* Center Digital Time Readout */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-8 text-center">
-          <span
-            className="text-xs font-semibold tracking-wide transition-colors duration-500 mb-1"
-            style={{ color: metrics.stage.accent }}
-          >
-            {metrics.stage.shortLabel}
-          </span>
-
-          <div className="tabular-nums text-[2.85rem] sm:text-[3.35rem] leading-none font-semibold tracking-tight text-zinc-900">
-            {metrics.digitalHHMM}
-          </div>
-
-          {isLive && (
-            <div className="mt-1.5 text-xs font-mono font-medium text-zinc-500 tabular-nums">
-              :{metrics.liveSecondsFormatted} giây
-            </div>
-          )}
-
-          <span className="mt-2.5 text-xs text-zinc-500 font-medium tabular-nums">
-            {formatViNumber(metrics.clampedAge, 1)} tuổi / {lifespan} năm
-          </span>
-        </div>
       </div>
 
-      {/* Quiet Single-Line Contextual Hint */}
+      {/* Clean Unboxed Hand Legend + Hover Preview */}
       <div className="mt-3 min-h-[1.5rem] text-center px-4">
         {previewStage && previewMeta ? (
           <p className="text-xs sm:text-sm text-zinc-600 transition-opacity duration-150">
@@ -536,14 +596,22 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
             </span>
           </p>
         ) : (
-          <p className="text-xs sm:text-sm text-zinc-500">
-            Chạm vào bất kỳ cung màu nào trên mặt đồng hồ để mở nhật ký & kế hoạch — hoặc kéo nút kim để đổi tuổi.
+          <p className="text-xs text-zinc-500 tabular-nums">
+            Chạm cung màu để mở nhật ký & kế hoạch
+            <span className="mx-2 text-zinc-300" aria-hidden="true">
+              ·
+            </span>
+            Kéo đầu kim để đổi tuổi
+            <span className="mx-2 text-zinc-300" aria-hidden="true">
+              ·
+            </span>
+            <span>{todayLabel}</span>
           </p>
         )}
       </div>
 
       {/* Serene Minimalist Controls Row */}
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
         <button
           type="button"
           onClick={onToggleLive}
@@ -585,7 +653,7 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
         <p className="mt-3 text-xs text-zinc-500 text-center max-w-md">
           Tốc độ thực tế:{' '}
           <span className="font-medium text-zinc-800 tabular-nums">
-            1 giây đồng hồ ≈ {metrics.realHoursPerClockSec} giờ{' '}
+            1 giây đồng hồ cuộc đời ≈ {metrics.realHoursPerClockSec} giờ{' '}
             {metrics.realMinsPerClockSec} phút
           </span>{' '}
           ngoài đời thực.
