@@ -2,5 +2,5 @@
   "name": "Đồng Hồ Cuộc Đời 24 Giờ",
   "description": "Nếu cả cuộc đời chỉ gói gọn trong 24 tiếng đồng hồ, lúc này của bạn đang là mấy giờ? Công cụ trực quan hóa hành trình cuộc đời trên mặt đồng hồ 24 giờ.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }
