@@ -12,8 +12,11 @@ import {
   JOURNAL_STORAGE_KEY,
   createId,
   loadJournalData,
+  readJournalData,
   loadPrefs,
+  withJournalLock,
   saveJournalData,
+  journalForLifespan,
   savePrefs,
 } from './data/journalStore';
 import {
@@ -42,7 +45,11 @@ export default function App() {
     initialPrefs.customLifespan
   );
 
-  const [journalData, setJournalData] = useState<LifeJournalData>(initialJournal);
+  const [rawJournal, setJournalData] = useState<LifeJournalData>(initialJournal);
+  const journalRef = useRef(initialJournal);
+  const pendingJournalChanges = useRef<Array<(latest: LifeJournalData) => LifeJournalData>>([]);
+  const pendingReplacement = useRef(false);
+  const journalData = useMemo(() => journalForLifespan(rawJournal, lifespan), [rawJournal, lifespan]);
 
   const [isLive, setIsLive] = useState<boolean>(false);
   const [liveEffectiveAge, setLiveEffectiveAge] = useState<number>(initialPrefs.age);
@@ -78,17 +85,51 @@ export default function App() {
     savePrefs({ age, lifespan, lifespanMode, customLifespan });
   }, [age, lifespan, lifespanMode, customLifespan]);
 
-  // Persist journal & plans locally
-  useEffect(() => {
-    if (!saveJournalData(journalData)) {
-      showToast('Không thể lưu vào trình duyệt (bộ nhớ đầy hoặc bị chặn). Hãy tải bản sao lưu JSON.');
+  // Persist individual mutations against the latest snapshot. Storage events only refresh the view.
+  const updateJournal = useCallback(async (change: (latest: LifeJournalData) => LifeJournalData, message?: string, replace = false) => {
+    if (replace) {
+      pendingJournalChanges.current = [];
+      pendingReplacement.current = true;
     }
-  }, [journalData, showToast]);
+    pendingJournalChanges.current.push(change);
+    journalRef.current = change(journalRef.current);
+    setJournalData(journalRef.current);
 
-  // Keep several open tabs in sync instead of letting the last write win blindly
+    try {
+      const saved = await withJournalLock(() => {
+        const pending = pendingJournalChanges.current;
+        if (!pending.length) return true;
+        const latest = pendingReplacement.current ? journalRef.current : readJournalData();
+        const next = pending.reduce((data, mutate) => mutate(data), latest);
+        if (!saveJournalData(next)) return false;
+        pendingJournalChanges.current = [];
+        pendingReplacement.current = false;
+        journalRef.current = next;
+        setJournalData(next);
+        return true;
+      });
+      if (saved) {
+        if (message) showToast(message);
+        return true;
+      }
+    } catch {
+      // Keep pending edits in memory so they can be backed up or retried.
+    }
+    showToast('Không thể lưu vào trình duyệt (bộ nhớ đầy hoặc bị chặn). Hãy tải bản sao lưu JSON.');
+    return false;
+  }, [showToast]);
+
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === JOURNAL_STORAGE_KEY) setJournalData(loadJournalData());
+      if (e.key !== JOURNAL_STORAGE_KEY && e.key !== null) return;
+      if (pendingReplacement.current) return;
+      try {
+        const next = pendingJournalChanges.current.reduce((data, change) => change(data), readJournalData());
+        journalRef.current = next;
+        setJournalData(next);
+      } catch {
+        // Preserve the in-memory journal if the incoming snapshot is unreadable.
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -238,12 +279,13 @@ export default function App() {
       content: string;
     }) => {
       const now = new Date().toISOString();
-      setJournalData((prev) => ({
+      const id = createId();
+      updateJournal((prev) => ({
         ...prev,
         entries: [
           ...prev.entries,
           {
-            id: createId(),
+            id,
             stageId: payload.stageId,
             ageMilestone: payload.ageMilestone,
             eventDate: payload.eventDate,
@@ -255,10 +297,9 @@ export default function App() {
             updatedAt: now,
           },
         ],
-      }));
-      showToast('Đã lưu kỷ niệm vào cuốn sổ của bạn.');
+      }), 'Đã lưu kỷ niệm vào cuốn sổ của bạn.');
     },
-    [showToast]
+    [updateJournal]
   );
 
   const handleUpdateEntry = useCallback(
@@ -274,7 +315,7 @@ export default function App() {
       }
     ) => {
       const now = new Date().toISOString();
-      setJournalData((prev) => ({
+      updateJournal((prev) => ({
         ...prev,
         entries: prev.entries.map((entry) =>
           entry.id === id
@@ -290,21 +331,19 @@ export default function App() {
               }
             : entry
         ),
-      }));
-      showToast('Đã cập nhật kỷ niệm.');
+      }), 'Đã cập nhật kỷ niệm.');
     },
-    [showToast]
+    [updateJournal]
   );
 
   const handleDeleteEntry = useCallback(
     (id: string) => {
-      setJournalData((prev) => ({
+      updateJournal((prev) => ({
         ...prev,
         entries: prev.entries.filter((entry) => entry.id !== id),
-      }));
-      showToast('Đã xóa kỷ niệm.');
+      }), 'Đã xóa kỷ niệm.');
     },
-    [showToast]
+    [updateJournal]
   );
 
   const handleAddPlan = useCallback(
@@ -318,12 +357,13 @@ export default function App() {
       clockMinutes: number;
     }) => {
       const now = new Date().toISOString();
-      setJournalData((prev) => ({
+      const id = createId();
+      updateJournal((prev) => ({
         ...prev,
         plans: [
           ...prev.plans,
           {
-            id: createId(),
+            id,
             stageId: payload.stageId,
             text: payload.text,
             tag: payload.tag,
@@ -336,10 +376,9 @@ export default function App() {
             updatedAt: now,
           },
         ],
-      }));
-      showToast('Đã thêm mục tiêu mới.');
+      }), 'Đã thêm mục tiêu mới.');
     },
-    [showToast]
+    [updateJournal]
   );
 
   const handleUpdatePlan = useCallback(
@@ -355,7 +394,7 @@ export default function App() {
       }
     ) => {
       const now = new Date().toISOString();
-      setJournalData((prev) => ({
+      updateJournal((prev) => ({
         ...prev,
         plans: prev.plans.map((plan) =>
           plan.id === id
@@ -371,45 +410,43 @@ export default function App() {
               }
             : plan
         ),
-      }));
-      showToast('Đã cập nhật mục tiêu.');
+      }), 'Đã cập nhật mục tiêu.');
     },
-    [showToast]
+    [updateJournal]
   );
 
   const handleTogglePlan = useCallback((id: string) => {
-    setJournalData((prev) => ({
+    updateJournal((prev) => ({
       ...prev,
       plans: prev.plans.map((plan) =>
         plan.id === id ? { ...plan, completed: !plan.completed } : plan
       ),
     }));
-  }, []);
+  }, [updateJournal]);
 
   const handleDeletePlan = useCallback(
     (id: string) => {
-      setJournalData((prev) => ({
+      updateJournal((prev) => ({
         ...prev,
         plans: prev.plans.filter((plan) => plan.id !== id),
-      }));
-      showToast('Đã xóa mục tiêu.');
+      }), 'Đã xóa mục tiêu.');
     },
-    [showToast]
+    [updateJournal]
   );
 
   const handleChangeVision = useCallback((stageId: number, value: string) => {
-    setJournalData((prev) => ({
+    updateJournal((prev) => ({
       ...prev,
       stageVisions: {
         ...prev.stageVisions,
         [stageId]: value,
       },
     }));
-  }, []);
+  }, [updateJournal]);
 
   const handleRestoreBackup = useCallback(
-    (restored: { prefs?: SavedPrefs; journal: LifeJournalData }) => {
-      setJournalData(restored.journal);
+    async (restored: { prefs?: SavedPrefs; journal: LifeJournalData }) => {
+      const saved = await updateJournal(() => restored.journal, 'Đã khôi phục dữ liệu từ bản sao lưu.', true);
       if (restored.prefs) {
         setLifespanMode(restored.prefs.lifespanMode);
         setCustomLifespan(restored.prefs.customLifespan);
@@ -419,9 +456,9 @@ export default function App() {
         liveStartPerfRef.current = performance.now();
         setLiveEffectiveAge(restored.prefs.age);
       }
-      showToast('Đã khôi phục dữ liệu từ bản sao lưu.');
+      return saved;
     },
-    [showToast]
+    [updateJournal]
   );
 
   const selectedStage =

@@ -16,7 +16,7 @@ interface BackupModalProps {
   prefs: SavedPrefs;
   journalData: LifeJournalData;
   onClose: () => void;
-  onRestoreBackup: (restored: ParsedBackup) => void;
+  onRestoreBackup: (restored: ParsedBackup) => Promise<boolean>;
 }
 
 export const BackupModal: React.FC<BackupModalProps> = ({
@@ -33,6 +33,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   } | null>(null);
 
   const [pendingRestore, setPendingRestore] = useState<ParsedBackup | null>(null);
+  const [isRestoring, setIsRestoring] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -133,9 +134,16 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     }
   };
 
-  const handleConfirmRestore = () => {
-    if (!pendingRestore) return;
-    onRestoreBackup(pendingRestore);
+  const handleConfirmRestore = async () => {
+    if (!pendingRestore || isRestoring) return;
+    setIsRestoring(true);
+    const saved = await onRestoreBackup(pendingRestore);
+    setIsRestoring(false);
+    if (!saved) {
+      setFeedback({ type: 'error', message: 'Không thể lưu bản khôi phục vào trình duyệt. Hãy tải bản sao lưu JSON.' });
+      setPendingRestore(null);
+      return;
+    }
     setFeedback({
       type: 'success',
       message: `Đã khôi phục thành công ${pendingRestore.journal.entries.length} kỷ niệm và ${pendingRestore.journal.plans.length} mục tiêu.`,
@@ -235,6 +243,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
           {/* Import JSON Restore */}
           <button
             type="button"
+            disabled={isRestoring}
             onClick={() => fileInputRef.current?.click()}
             className="w-full text-left p-4 rounded-2xl border border-stone-200 hover:border-stone-300 hover:bg-stone-50/70 transition-colors cursor-pointer flex items-center justify-between gap-4"
           >
@@ -282,6 +291,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             <div className="flex gap-2">
               <button
                 type="button"
+                disabled={isRestoring}
                 onClick={handleConfirmRestore}
                 className="px-3.5 py-2 rounded-xl text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 cursor-pointer"
               >
@@ -289,6 +299,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               </button>
               <button
                 type="button"
+                disabled={isRestoring}
                 onClick={() => setPendingRestore(null)}
                 className="px-3.5 py-2 rounded-xl text-xs font-medium bg-white border border-stone-200 text-zinc-700 hover:border-stone-300 cursor-pointer"
               >

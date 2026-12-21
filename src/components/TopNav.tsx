@@ -22,13 +22,14 @@ export const TopNav: React.FC<TopNavProps> = ({
 }) => {
   return (
     <header className="relative z-20 border-b border-stone-200/80 bg-[#F7F6F2]/85 backdrop-blur-md">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3 sm:gap-8">
         {/* Zone 1: Single-line Brand Wordmark */}
         <button
           type="button"
           onClick={() => onChangeView('clock')}
-          className="font-display text-lg font-medium tracking-tight text-zinc-900 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 rounded-md"
+          className="inline-flex items-center gap-2 font-display text-base sm:text-lg font-medium tracking-tight text-zinc-900 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 rounded-md"
         >
+          <img src={`${import.meta.env.BASE_URL}life-clock.svg`} alt="" width="32" height="32" className="shrink-0" />
           Đồng Hồ Cuộc Đời
         </button>
 

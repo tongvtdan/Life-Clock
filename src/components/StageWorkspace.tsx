@@ -27,6 +27,7 @@ import {
   formatViNumber,
   getDefaultStageMinutes,
   getMoodOption,
+  isStageTimeValid,
   getPlanTagOption,
   getStageAgeBounds,
   getStageTemporalStatus,
@@ -122,7 +123,7 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
     const minutes = getDefaultStageMinutes(stage, mode, nowMinutes);
     const isNow = minutes === nowMinutes;
     const age = isNow
-      ? Math.round(currentAge * 10) / 10
+      ? currentAge
       : clockMinutesToAge(minutes, lifespan);
     return {
       clockMinutes: minutes,
@@ -230,6 +231,11 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
       return;
     }
 
+    if (!isStageTimeValid(stage, 'journal', journalTime, currentAge, lifespan)) {
+      setJournalError('Hãy chọn thời điểm thuộc giai đoạn này và không nằm trong tương lai.');
+      return;
+    }
+
     if (editingEntryId) {
       onUpdateEntry(editingEntryId, {
         ageMilestone: journalTime.ageMilestone,
@@ -292,6 +298,11 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
       return;
     }
 
+    if (!isStageTimeValid(stage, 'plan', planTime, currentAge, lifespan)) {
+      setPlanError('Hãy chọn thời điểm thuộc giai đoạn này.');
+      return;
+    }
+
     if (editingPlanId) {
       onUpdatePlan(editingPlanId, {
         text: trimmed,
@@ -328,7 +339,7 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
     setPlanTime({
       clockMinutes: resolved.clockMinutes,
       isoDate: resolved.targetDate,
-      ageMilestone: plan.targetAge ?? Math.round(currentAge * 10) / 10,
+      ageMilestone: plan.targetAge ?? currentAge,
     });
     setPlanTag(plan.tag ?? 'career');
     setPlanPrompt(plan.promptUsed);

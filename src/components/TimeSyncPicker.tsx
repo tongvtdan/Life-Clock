@@ -48,9 +48,13 @@ export const TimeSyncPicker: React.FC<TimeSyncPickerProps> = ({
     range ? Math.max(range.min, Math.min(range.max, minutes)) : minutes;
 
   // Single commit path: clamp into the stage (and past/present for journals), then derive age + date.
-  const commitMinutes = (rawMinutes: number, preferredIso?: string) => {
+  const commitMinutes = (rawMinutes: number, preferredIso?: string, preferredAge?: number) => {
     const nextMinutes = clampToStage(rawMinutes);
-    const nextAge = clockMinutesToAge(nextMinutes, lifespan);
+    const nextAge = preferredAge !== undefined && nextMinutes === rawMinutes
+      ? preferredAge
+      : nextMinutes === currentClockMinutes
+        ? currentAge
+        : clockMinutesToAge(nextMinutes, lifespan);
     let nextIso =
       preferredIso && nextMinutes === rawMinutes
         ? preferredIso
@@ -78,7 +82,8 @@ export const TimeSyncPicker: React.FC<TimeSyncPickerProps> = ({
     const wasClamped = computedAge <= 0 || computedAge >= lifespan;
     commitMinutes(
       ageToClockMinutes(computedAge, lifespan),
-      wasClamped ? undefined : clampedIso
+      wasClamped ? undefined : clampedIso,
+      wasClamped ? undefined : computedAge
     );
   };
 

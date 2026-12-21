@@ -314,9 +314,26 @@ export function getStageMinuteRange(
   currentClockMinutes: number
 ): { min: number; max: number } | null {
   const min = stage.startHour * 60;
-  const stageEnd = stage.endHour * 60;
+  const stageEnd = stage.endHour * 60 - (stage.endHour === 24 ? 0 : 1);
   const max = mode === 'journal' ? Math.min(stageEnd, currentClockMinutes) : stageEnd;
   return max < min ? null : { min, max };
+}
+
+/** Validate the submitted time against the current clock and stage. */
+export function isStageTimeValid(
+  stage: LifeStage,
+  mode: TimeSyncMode,
+  time: { clockMinutes: number; isoDate: string; ageMilestone: number },
+  currentAge: number,
+  lifespan: number
+): boolean {
+  const range = getStageMinuteRange(stage, mode, ageToClockMinutes(currentAge, lifespan));
+  return range !== null &&
+    Number.isFinite(time.ageMilestone) &&
+    time.ageMilestone >= 0 && time.ageMilestone <= lifespan &&
+    time.clockMinutes === ageToClockMinutes(time.ageMilestone, lifespan) &&
+    time.clockMinutes >= range.min && time.clockMinutes <= range.max &&
+    (mode !== 'journal' || (time.ageMilestone <= currentAge && time.isoDate <= getTodayIsoDate()));
 }
 
 /** "Now" when it falls inside the stage range, otherwise the middle of the allowed range. */
@@ -389,7 +406,7 @@ export function realIsoDateToAge(
   const deltaYears = (target.getTime() - noonRef.getTime()) / REAL_MS_PER_YEAR;
   const rawAge = currentAge + deltaYears;
   const clamped = Math.max(0, Math.min(lifespan, rawAge));
-  return Math.round(clamped * 10) / 10;
+  return clamped;
 }
 
 export interface ClockMetrics {

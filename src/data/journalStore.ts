@@ -9,6 +9,7 @@ import {
   formatIsoDateVi,
   formatViNumber,
   getMoodOption,
+  getStageByHour,
   getPlanTagOption,
   getStageAgeBounds,
   getStageTemporalStatus,
@@ -108,15 +109,17 @@ export function savePrefs(prefs: SavedPrefs): void {
   }
 }
 
+/** Read the persisted snapshot without hiding errors from writers. */
+export function readJournalData(): LifeJournalData {
+  const raw = window.localStorage.getItem(JOURNAL_STORAGE_KEY);
+  return raw ? parseBackupJson(raw).journal : { entries: [], plans: [], stageVisions: {} };
+}
+
 export function loadJournalData(): LifeJournalData {
-  const empty: LifeJournalData = { entries: [], plans: [], stageVisions: {} };
   try {
-    const raw = window.localStorage.getItem(JOURNAL_STORAGE_KEY);
-    if (!raw) return empty;
-    // Same sanitiser as backup import, so corrupt/hand-edited storage can't crash rendering.
-    return parseBackupJson(raw).journal;
+    return readJournalData();
   } catch {
-    return empty;
+    return { entries: [], plans: [], stageVisions: {} };
   }
 }
 
@@ -128,6 +131,51 @@ export function saveJournalData(data: LifeJournalData): boolean {
   } catch {
     return false;
   }
+}
+
+/** Serialize read-modify-write operations across tabs on the same origin. */
+export async function withJournalLock<T>(commit: () => T): Promise<T> {
+  if (navigator.locks) return navigator.locks.request(JOURNAL_STORAGE_KEY, commit);
+
+  // Web Locks require a secure context. An IndexedDB write transaction also
+  // provides an origin-wide exclusive lock, including on HTTP origins.
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const open = indexedDB.open('life-clock-journal-lock', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('lock');
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = db.transaction('lock', 'readwrite');
+      let result: T;
+      const request = transaction.objectStore('lock').get('journal');
+      request.onsuccess = () => {
+        try {
+          result = commit();
+        } catch (error) {
+          transaction.abort();
+          reject(error);
+        }
+      };
+      transaction.oncomplete = () => resolve(result);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+/** Derive timed items' stages from the same clock minute used by the UI. */
+export function journalForLifespan(journal: LifeJournalData, lifespan: number): LifeJournalData {
+  const stageForAge = (age: number) => getStageByHour(ageToClockMinutes(age, lifespan) / 60).id;
+  return {
+    ...journal,
+    entries: journal.entries.map((entry) => ({ ...entry, stageId: stageForAge(entry.ageMilestone) })),
+    plans: journal.plans.map((plan) => plan.targetAge === undefined
+      ? plan
+      : { ...plan, stageId: stageForAge(plan.targetAge) }),
+  };
 }
 
 export interface BackupPayload {
@@ -412,6 +460,7 @@ export function exportJournalToMarkdown(
     '',
   ];
 
+  journal = journalForLifespan(journal, prefs.lifespan);
   LIFE_STAGES.forEach((stage) => {
     const { startAge, endAge } = getStageAgeBounds(stage, prefs.lifespan);
     const status = getStageTemporalStatus(stage, prefs.age, prefs.lifespan);

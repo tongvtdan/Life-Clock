@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Đồng Hồ Cuộc Đời">
+  <rect x="1" y="1" width="62" height="62" rx="16" fill="#F7F6F2"/>
+  <g fill="none" stroke-width="7" stroke-linecap="butt">
+    <path d="M 33.151 10.030 A 22 22 0 0 1 52.923 25.202" stroke="#4F46E5"/>
+    <path d="M 53.519 27.426 A 22 22 0 0 1 51.602 41.988" stroke="#E16B5A"/>
+    <path d="M 50.451 43.982 A 22 22 0 0 1 33.151 53.970" stroke="#0284C7"/>
+    <path d="M 30.849 53.970 A 22 22 0 0 1 27.426 53.519" stroke="#059669"/>
+    <path d="M 25.202 52.923 A 22 22 0 0 1 11.077 38.798" stroke="#D97706"/>
+    <path d="M 10.481 36.574 A 22 22 0 0 1 12.398 22.012" stroke="#EA580C"/>
+    <path d="M 13.549 20.018 A 22 22 0 0 1 20.018 13.549" stroke="#7C3AED"/>
+    <path d="M 22.012 12.398 A 22 22 0 0 1 30.849 10.030" stroke="#475569"/>
+  </g>
+  <path d="M32 32 42 43" stroke="#27272A" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="4" fill="#27272A"/>
+</svg>
