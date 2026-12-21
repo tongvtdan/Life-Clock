@@ -85,6 +85,7 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [hoveredStageId, setHoveredStageId] = useState<number | null>(null);
   const [isDraggingHand, setIsDraggingHand] = useState(false);
+  const lastScrubRatioRef = useRef<number>(0);
 
   const [todayLabel, setTodayLabel] = useState<string>(() =>
     formatTodayVi(new Date())
@@ -144,7 +145,11 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
     let angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
     if (angleDeg < 0) angleDeg += 360;
 
-    const ratio = Math.max(0, Math.min(1, angleDeg / 360));
+    let ratio = Math.max(0, Math.min(1, angleDeg / 360));
+    // Crossing 12 o'clock would jump 0 <-> lifespan: pin to the nearest end instead.
+    const prev = lastScrubRatioRef.current;
+    if (Math.abs(ratio - prev) > 0.5) ratio = prev > 0.5 ? 1 : 0;
+    lastScrubRatioRef.current = ratio;
     return Math.round(ratio * lifespan * 100) / 100;
   };
 
@@ -153,6 +158,7 @@ export const HeroLifeClock: React.FC<HeroLifeClockProps> = ({
     const svg = svgRef.current;
     if (!svg) return;
     svg.setPointerCapture(e.pointerId);
+    lastScrubRatioRef.current = metrics.ratio;
     setIsDraggingHand(true);
     onScrubStart();
   };

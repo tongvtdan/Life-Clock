@@ -9,6 +9,7 @@ import { AppView, TopNav } from './components/TopNav';
 import {
   LifeJournalData,
   SavedPrefs,
+  JOURNAL_STORAGE_KEY,
   createId,
   loadJournalData,
   loadPrefs,
@@ -79,33 +80,46 @@ export default function App() {
 
   // Persist journal & plans locally
   useEffect(() => {
-    saveJournalData(journalData);
-  }, [journalData]);
+    if (!saveJournalData(journalData)) {
+      showToast('Không thể lưu vào trình duyệt (bộ nhớ đầy hoặc bị chặn). Hãy tải bản sao lưu JSON.');
+    }
+  }, [journalData, showToast]);
 
-  // Live time animation loop
+  // Keep several open tabs in sync instead of letting the last write win blindly
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === JOURNAL_STORAGE_KEY) setJournalData(loadJournalData());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // Live mode: (re)anchor the base age whenever live starts or the age/lifespan is edited.
   useEffect(() => {
     if (!isLive) {
       setLiveEffectiveAge(age);
       return;
     }
-
     liveBaseAgeRef.current = age;
     liveStartPerfRef.current = performance.now();
+  }, [isLive, age, lifespan]);
 
-    let rafId = 0;
+  // Live ticking. Life age advances in real time, so the visible change is tiny:
+  // a few updates per second is plenty (vs. re-rendering the whole app every frame),
+  // and it slows down further when the clock isn't on screen. Elapsed time is always
+  // derived from the anchor, so nothing is lost when the interval changes.
+  useEffect(() => {
+    if (!isLive) return;
     const tick = () => {
       const elapsedRealSec = (performance.now() - liveStartPerfRef.current) / 1000;
-      const nextAge = Math.min(
-        lifespan,
-        liveBaseAgeRef.current + elapsedRealSec / REAL_SECONDS_PER_YEAR
+      setLiveEffectiveAge(
+        Math.min(lifespan, liveBaseAgeRef.current + elapsedRealSec / REAL_SECONDS_PER_YEAR)
       );
-      setLiveEffectiveAge(nextAge);
-      rafId = window.requestAnimationFrame(tick);
     };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [isLive, age, lifespan]);
+    tick();
+    const id = window.setInterval(tick, activeView === 'clock' ? 250 : 2000);
+    return () => window.clearInterval(id);
+  }, [isLive, lifespan, activeView]);
 
   const displayedAge = isLive ? liveEffectiveAge : age;
   const metrics = useMemo(
@@ -164,13 +178,8 @@ export default function App() {
   const applyLifespan = useCallback((nextLifespan: number) => {
     const clampedLifespan = Math.max(40, Math.min(120, Math.round(nextLifespan)));
     setLifespan(clampedLifespan);
-    setAge((prevAge) => {
-      const nextAge = Math.min(prevAge, clampedLifespan);
-      liveBaseAgeRef.current = nextAge;
-      liveStartPerfRef.current = performance.now();
-      setLiveEffectiveAge(nextAge);
-      return nextAge;
-    });
+    // Pure updater; the [isLive, age, lifespan] effect re-anchors live mode.
+    setAge((prevAge) => Math.min(prevAge, clampedLifespan));
   }, []);
 
   const handleLifespanModeChange = useCallback(
@@ -196,15 +205,15 @@ export default function App() {
     [applyLifespan]
   );
 
+  // Pausing keeps the age live mode reached (instead of snapping back); starting re-anchors via effect.
   const handleToggleLive = useCallback(() => {
-    setIsLive((prev) => {
-      if (!prev) {
-        liveBaseAgeRef.current = age;
-        liveStartPerfRef.current = performance.now();
-      }
-      return !prev;
-    });
-  }, [age]);
+    if (isLive) {
+      setAge(Math.min(lifespan, liveEffectiveAge));
+      setIsLive(false);
+    } else {
+      setIsLive(true);
+    }
+  }, [isLive, lifespan, liveEffectiveAge]);
 
   // Arc selection on clock (toggles off if clicking the same arc)
   const handleSelectArcOnClock = useCallback((stageId: number) => {
