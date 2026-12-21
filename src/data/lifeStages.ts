@@ -298,7 +298,39 @@ export function ageToClockMinutes(age: number, lifespan: number): number {
 export function clockMinutesToAge(clockMinutes: number, lifespan: number): number {
   const safeLifespan = Math.max(40, Math.min(120, lifespan));
   const clampedMinutes = Math.max(0, Math.min(1440, clockMinutes));
-  return Math.round(((clampedMinutes / 1440) * safeLifespan) * 10) / 10;
+  // Keep enough precision that age -> clock minutes round-trips exactly.
+  return Math.round((clampedMinutes / 1440) * safeLifespan * 10000) / 10000;
+}
+
+export type TimeSyncMode = 'journal' | 'plan';
+
+/**
+ * Allowed life-clock minute range for an item filed under `stage`.
+ * Journal entries cannot be in the future; returns null when the stage has not started yet.
+ */
+export function getStageMinuteRange(
+  stage: LifeStage,
+  mode: TimeSyncMode,
+  currentClockMinutes: number
+): { min: number; max: number } | null {
+  const min = stage.startHour * 60;
+  const stageEnd = stage.endHour * 60;
+  const max = mode === 'journal' ? Math.min(stageEnd, currentClockMinutes) : stageEnd;
+  return max < min ? null : { min, max };
+}
+
+/** "Now" when it falls inside the stage range, otherwise the middle of the allowed range. */
+export function getDefaultStageMinutes(
+  stage: LifeStage,
+  mode: TimeSyncMode,
+  currentClockMinutes: number
+): number {
+  const range = getStageMinuteRange(stage, mode, currentClockMinutes);
+  if (!range) return Math.round(((stage.startHour + stage.endHour) / 2) * 60);
+  if (currentClockMinutes >= range.min && currentClockMinutes <= range.max) {
+    return currentClockMinutes;
+  }
+  return Math.round((range.min + range.max) / 2);
 }
 
 export function splitClockMinutes(clockMinutes: number): {

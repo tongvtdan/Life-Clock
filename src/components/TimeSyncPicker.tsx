@@ -2,18 +2,20 @@ import React from 'react';
 import { Calendar, Clock } from 'lucide-react';
 import {
   LifeStage,
+  TimeSyncMode,
   ageToClockMinutes,
   ageToRealIsoDate,
   clockMinutesToAge,
   formatIsoDateVi,
   formatViNumber,
+  getStageMinuteRange,
   getTodayIsoDate,
   realIsoDateToAge,
   splitClockMinutes,
 } from '../data/lifeStages';
 
 interface TimeSyncPickerProps {
-  mode: 'journal' | 'plan';
+  mode: TimeSyncMode;
   clockMinutes: number;
   isoDate: string;
   ageMilestone: number;
@@ -39,31 +41,31 @@ export const TimeSyncPicker: React.FC<TimeSyncPickerProps> = ({
 }) => {
   const todayIso = getTodayIsoDate();
   const currentClockMinutes = ageToClockMinutes(currentAge, lifespan);
+  const range = getStageMinuteRange(stage, mode, currentClockMinutes);
   const { hour, minute } = splitClockMinutes(clockMinutes);
 
-  const applyClockMinutes = (rawHour: number, rawMinute: number) => {
-    let safeHour = Number.isFinite(rawHour) ? Math.max(0, Math.min(24, Math.floor(rawHour))) : 0;
-    let safeMin = Number.isFinite(rawMinute) ? Math.max(0, Math.min(59, Math.floor(rawMinute))) : 0;
-    if (safeHour === 24) safeMin = 0;
+  const clampToStage = (minutes: number) =>
+    range ? Math.max(range.min, Math.min(range.max, minutes)) : minutes;
 
-    let nextMinutes = safeHour * 60 + safeMin;
-
-    // For journal entries, cap adjustment at the current moment (past or present only)
-    if (mode === 'journal' && nextMinutes > currentClockMinutes) {
-      nextMinutes = currentClockMinutes;
-    }
-
+  // Single commit path: clamp into the stage (and past/present for journals), then derive age + date.
+  const commitMinutes = (rawMinutes: number, preferredIso?: string) => {
+    const nextMinutes = clampToStage(rawMinutes);
     const nextAge = clockMinutesToAge(nextMinutes, lifespan);
-    const nextIso =
-      nextMinutes === currentClockMinutes
+    let nextIso =
+      preferredIso && nextMinutes === rawMinutes
+        ? preferredIso
+        : nextMinutes === currentClockMinutes
         ? todayIso
         : ageToRealIsoDate(nextAge, currentAge);
+    if (mode === 'journal' && nextIso > todayIso) nextIso = todayIso;
+    onChange({ clockMinutes: nextMinutes, isoDate: nextIso, ageMilestone: nextAge });
+  };
 
-    onChange({
-      clockMinutes: nextMinutes,
-      isoDate: mode === 'journal' && nextIso > todayIso ? todayIso : nextIso,
-      ageMilestone: nextAge,
-    });
+  const applyClockMinutes = (rawHour: number, rawMinute: number) => {
+    const safeHour = Number.isFinite(rawHour) ? Math.max(0, Math.min(24, Math.floor(rawHour))) : 0;
+    let safeMin = Number.isFinite(rawMinute) ? Math.max(0, Math.min(59, Math.floor(rawMinute))) : 0;
+    if (safeHour === 24) safeMin = 0;
+    commitMinutes(safeHour * 60 + safeMin);
   };
 
   const handleDateChange = (nextIso: string) => {
@@ -72,39 +74,23 @@ export const TimeSyncPicker: React.FC<TimeSyncPickerProps> = ({
       mode === 'journal' && nextIso > todayIso ? todayIso : nextIso;
     const computedAge = realIsoDateToAge(clampedIso, currentAge, lifespan);
     if (computedAge === null) return;
-    const nextMinutes = ageToClockMinutes(computedAge, lifespan);
-    onChange({
-      clockMinutes: nextMinutes,
-      isoDate: clampedIso,
-      ageMilestone: computedAge,
-    });
+    // A date before birth / after the lifespan was clamped: let the date follow the clamped age.
+    const wasClamped = computedAge <= 0 || computedAge >= lifespan;
+    commitMinutes(
+      ageToClockMinutes(computedAge, lifespan),
+      wasClamped ? undefined : clampedIso
+    );
   };
 
-  const handleResetNow = () => {
-    onChange({
-      clockMinutes: currentClockMinutes,
-      isoDate: todayIso,
-      ageMilestone: Math.round(currentAge * 10) / 10,
-    });
-  };
+  const nowInRange =
+    range !== null && currentClockMinutes >= range.min && currentClockMinutes <= range.max;
+
+  const handleResetNow = () => commitMinutes(currentClockMinutes);
 
   const stageMidMinutes = Math.round(((stage.startHour + stage.endHour) / 2) * 60);
-  const canJumpStageMid =
-    mode === 'plan' || stageMidMinutes <= currentClockMinutes;
+  const canJumpStageMid = range !== null && clampToStage(stageMidMinutes) === stageMidMinutes;
 
-  const handleJumpStageMid = () => {
-    const targetMinutes =
-      mode === 'journal'
-        ? Math.min(stageMidMinutes, currentClockMinutes)
-        : stageMidMinutes;
-    const nextAge = clockMinutesToAge(targetMinutes, lifespan);
-    const nextIso = ageToRealIsoDate(nextAge, currentAge);
-    onChange({
-      clockMinutes: targetMinutes,
-      isoDate: mode === 'journal' && nextIso > todayIso ? todayIso : nextIso,
-      ageMilestone: nextAge,
-    });
-  };
+  const handleJumpStageMid = () => commitMinutes(stageMidMinutes);
 
   return (
     <div className="rounded-2xl border border-stone-200/80 bg-stone-50/70 px-4 py-3.5 space-y-3">
@@ -116,18 +102,22 @@ export const TimeSyncPicker: React.FC<TimeSyncPickerProps> = ({
         </span>
 
         <div className="flex items-center gap-3 text-xs">
-          <button
-            type="button"
-            onClick={handleResetNow}
-            className="font-medium text-zinc-500 hover:text-zinc-900 transition-colors cursor-pointer"
-          >
-            Hiện tại
-          </button>
+          {nowInRange && (
+            <button
+              type="button"
+              onClick={handleResetNow}
+              className="font-medium text-zinc-500 hover:text-zinc-900 transition-colors cursor-pointer"
+            >
+              Hiện tại
+            </button>
+          )}
           {canJumpStageMid && (
             <>
-              <span className="text-zinc-300" aria-hidden="true">
-                ·
-              </span>
+              {nowInRange && (
+                <span className="text-zinc-300" aria-hidden="true">
+                  ·
+                </span>
+              )}
               <button
                 type="button"
                 onClick={handleJumpStageMid}
@@ -152,8 +142,8 @@ export const TimeSyncPicker: React.FC<TimeSyncPickerProps> = ({
           <input
             id={`${mode}-clock-hour`}
             type="number"
-            min={0}
-            max={24}
+            min={range ? Math.floor(range.min / 60) : 0}
+            max={range ? Math.ceil(range.max / 60) : 24}
             value={String(hour).padStart(2, '0')}
             onChange={(e) => {
               const parsed = parseInt(e.target.value, 10);

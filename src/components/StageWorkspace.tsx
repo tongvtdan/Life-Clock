@@ -22,7 +22,10 @@ import {
   PLAN_TAG_OPTIONS,
   PlanTagId,
   ageToClockMinutes,
+  ageToRealIsoDate,
+  clockMinutesToAge,
   formatViNumber,
+  getDefaultStageMinutes,
   getMoodOption,
   getPlanTagOption,
   getStageAgeBounds,
@@ -113,11 +116,22 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
     [stage, currentAge, lifespan]
   );
 
-  const makeNowTimeState = () => ({
-    clockMinutes: ageToClockMinutes(currentAge, lifespan),
-    isoDate: getTodayIsoDate(),
-    ageMilestone: Math.round(currentAge * 10) / 10,
-  });
+  // Default time: "now" if it falls inside this stage, otherwise the stage midpoint.
+  const makeDefaultTimeState = (mode: 'journal' | 'plan') => {
+    const nowMinutes = ageToClockMinutes(currentAge, lifespan);
+    const minutes = getDefaultStageMinutes(stage, mode, nowMinutes);
+    const isNow = minutes === nowMinutes;
+    const age = isNow
+      ? Math.round(currentAge * 10) / 10
+      : clockMinutesToAge(minutes, lifespan);
+    return {
+      clockMinutes: minutes,
+      isoDate: isNow ? getTodayIsoDate() : ageToRealIsoDate(age, currentAge),
+      ageMilestone: age,
+    };
+  };
+  const makeJournalTimeState = () => makeDefaultTimeState('journal');
+  const makePlanTimeState = () => makeDefaultTimeState('plan');
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(
     temporalStatus === 'future' ? 'plan' : 'journal'
@@ -125,7 +139,7 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
 
   // Journal composer state (default time = current moment when adding)
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
-  const [journalTime, setJournalTime] = useState(makeNowTimeState);
+  const [journalTime, setJournalTime] = useState(makeJournalTimeState);
   const [mood, setMood] = useState<MoodId>('grateful');
   const [journalPrompt, setJournalPrompt] = useState<string | undefined>(undefined);
   const [content, setContent] = useState<string>('');
@@ -133,7 +147,7 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
 
   // Plan composer state (same intuitive prompt + tag + time flow as Journal)
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
-  const [planTime, setPlanTime] = useState(makeNowTimeState);
+  const [planTime, setPlanTime] = useState(makePlanTimeState);
   const [planTag, setPlanTag] = useState<PlanTagId>('career');
   const [planPrompt, setPlanPrompt] = useState<string | undefined>(undefined);
   const [planText, setPlanText] = useState<string>('');
@@ -147,18 +161,17 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
   useEffect(() => {
     if (prevStageIdRef.current === stage.id) return;
     prevStageIdRef.current = stage.id;
-    const nowTime = makeNowTimeState();
 
     setActiveTab(temporalStatus === 'future' ? 'plan' : 'journal');
 
     setEditingEntryId(null);
-    setJournalTime(nowTime);
+    setJournalTime(makeJournalTimeState());
     setJournalPrompt(undefined);
     setContent('');
     setJournalError(null);
 
     setEditingPlanId(null);
-    setPlanTime(nowTime);
+    setPlanTime(makePlanTimeState());
     setPlanPrompt(undefined);
     setPlanText('');
     setPlanError(null);
@@ -242,7 +255,7 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
     setContent('');
     setJournalError(null);
     setJournalPrompt(undefined);
-    setJournalTime(makeNowTimeState());
+    setJournalTime(makeJournalTimeState());
   };
 
   const handleStartEditEntry = (entry: JournalEntry) => {
@@ -263,7 +276,7 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
 
   const handleCancelEditEntry = () => {
     setEditingEntryId(null);
-    setJournalTime(makeNowTimeState());
+    setJournalTime(makeJournalTimeState());
     setJournalPrompt(undefined);
     setContent('');
     setJournalError(null);
@@ -304,7 +317,7 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
     setPlanText('');
     setPlanError(null);
     setPlanPrompt(undefined);
-    setPlanTime(makeNowTimeState());
+    setPlanTime(makePlanTimeState());
     planTextareaRef.current?.focus();
   };
 
@@ -326,7 +339,7 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
 
   const handleCancelEditPlan = () => {
     setEditingPlanId(null);
-    setPlanTime(makeNowTimeState());
+    setPlanTime(makePlanTimeState());
     setPlanPrompt(undefined);
     setPlanText('');
     setPlanError(null);
@@ -416,8 +429,14 @@ export const StageWorkspace: React.FC<StageWorkspaceProps> = ({
             type="button"
             role="tab"
             aria-selected={activeTab === 'journal'}
+            disabled={temporalStatus === 'future' && entries.length === 0}
+            title={
+              temporalStatus === 'future' && entries.length === 0
+                ? 'Chương này chưa bắt đầu — hãy dùng Kế hoạch'
+                : undefined
+            }
             onClick={() => setActiveTab('journal')}
-            className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 ${
+            className={`disabled:opacity-40 disabled:pointer-events-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 ${
               activeTab === 'journal'
                 ? 'bg-white text-zinc-900 shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-900'
